@@ -56,8 +56,8 @@ final class MobileAppModelTests: XCTestCase {
         let entries = sampleEntries()
         try writeDictionary(entries, to: directory)
         let container = AppContainer(baseDirectory: directory, settings: InMemorySettingsStore())
-        XCTAssertEqual(container.paths.dictionaryURL.deletingLastPathComponent().standardizedFileURL,
-                       directory.standardizedFileURL)
+        XCTAssertEqual(canonicalPath(container.paths.dictionaryURL.deletingLastPathComponent()),
+                       canonicalPath(directory))
         let model = MobileAppModel(container: container)
         XCTAssertFalse(model.isLoaded)
         XCTAssertTrue(model.entries.isEmpty)
@@ -260,7 +260,7 @@ final class MobileAppModelTests: XCTestCase {
         guard case .loaded(let backupURL?)? = container.loadOutcome else {
             return XCTFail("expected a recovered backup URL, got \(String(describing: container.loadOutcome))")
         }
-        XCTAssertTrue(backupURL.path.hasPrefix(container.paths.backupsDirectory.path), backupURL.path)
+        XCTAssertTrue(canonicalPath(backupURL).hasPrefix(canonicalPath(container.paths.backupsDirectory) + "/"), backupURL.path)
         XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.path))
         XCTAssertEqual(model.loadWarning, L10n.text(.modelLoadRecovered, ["path": backupURL.path]))
 

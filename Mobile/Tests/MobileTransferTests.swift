@@ -355,13 +355,13 @@ final class MobileTransferTests: XCTestCase {
         }
         XCTAssertFalse(harness.model.isImporterPresented)
         XCTAssertNotEqual(staged, picked, "the import reads a local copy, not the picked URL")
-        XCTAssertEqual(staged.deletingLastPathComponent().standardizedFileURL.path, harness.staging.standardizedFileURL.path)
+        XCTAssertEqual(canonicalPath(staged.deletingLastPathComponent()), canonicalPath(harness.staging))
         XCTAssertTrue(FileManager.default.fileExists(atPath: staged.path), "copy exists while the dialog is shown")
         XCTAssertEqual(try Data(contentsOf: staged), try Data(contentsOf: picked))
 
         // start → copy (inside the scope) → stop, all before the mode dialog; nothing read yet.
-        let pickedPath = picked.standardizedFileURL.path
-        let stagedPath = staged.standardizedFileURL.path
+        let pickedPath = canonicalPath(picked)
+        let stagedPath = canonicalPath(staged)
         XCTAssertEqual(harness.access.log.events, [
             "start \(pickedPath)",
             "copy \(pickedPath) -> \(stagedPath)",
@@ -785,7 +785,7 @@ final class TransferEventLog: @unchecked Sendable {
     }
 }
 
-/// Fake `SecurityScopedAccessing`: records `start`/`stop` with the standardized path.
+/// Fake `SecurityScopedAccessing`: records `start`/`stop` with `canonicalPath(_:)`.
 final class RecordingScopedAccess: SecurityScopedAccessing, @unchecked Sendable {
     let log = TransferEventLog()
     private let granted: Bool
@@ -795,12 +795,12 @@ final class RecordingScopedAccess: SecurityScopedAccessing, @unchecked Sendable 
     }
 
     func startAccessing(_ url: URL) -> Bool {
-        log.append("start \(url.standardizedFileURL.path)")
+        log.append("start \(canonicalPath(url))")
         return granted
     }
 
     func stopAccessing(_ url: URL) {
-        log.append("stop \(url.standardizedFileURL.path)")
+        log.append("stop \(canonicalPath(url))")
     }
 }
 
@@ -817,7 +817,7 @@ final class RecordingFileSystem: FileSystem, @unchecked Sendable {
     func fileExists(at url: URL) -> Bool { base.fileExists(at: url) }
 
     func readData(at url: URL) throws -> Data {
-        log.append("read \(url.standardizedFileURL.path)")
+        log.append("read \(canonicalPath(url))")
         return try base.readData(at: url)
     }
 
@@ -828,7 +828,7 @@ final class RecordingFileSystem: FileSystem, @unchecked Sendable {
     func moveItem(at source: URL, to destination: URL) throws { try base.moveItem(at: source, to: destination) }
 
     func copyItem(at source: URL, to destination: URL) throws {
-        log.append("copy \(source.standardizedFileURL.path) -> \(destination.standardizedFileURL.path)")
+        log.append("copy \(canonicalPath(source)) -> \(canonicalPath(destination))")
         try base.copyItem(at: source, to: destination)
     }
 

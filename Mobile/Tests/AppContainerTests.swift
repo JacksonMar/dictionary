@@ -136,7 +136,8 @@ final class AppContainerTests: XCTestCase {
 
         let directory = first.paths.applicationSupportDirectory
         XCTAssertTrue(directory.lastPathComponent.hasPrefix("VocabMobileTests-"), directory.path)
-        XCTAssertTrue(directory.path.hasPrefix(FileManager.default.temporaryDirectory.path), directory.path)
+        XCTAssertTrue(canonicalPath(directory).hasPrefix(canonicalPath(FileManager.default.temporaryDirectory) + "/"),
+                      directory.path)
         XCTAssertNotEqual(directory, second.paths.applicationSupportDirectory, "each live test container is unique")
         XCTAssertTrue(first.settings is InMemorySettingsStore)
         XCTAssertNotEqual(first.paths, AppPaths.standard())

@@ -4,6 +4,45 @@ import Foundation
 import XCTest
 import VocabCore
 
+/// The single path normalization used by every recorded event-log path and every expected path in these tests.
+///
+/// Why: on a physical iOS device the app container lives under `/var/mobile/…`, and `/var` is a symlink to
+/// `/private/var`. The same file can therefore reach a fake (or an expectation) spelled either `/var/…` or
+/// `/private/var/…`, depending on whether the URL was built from `FileManager.temporaryDirectory`, came back from
+/// a resolving Foundation API, or went through `standardizedFileURL` (which on Darwin drops `/private` only when
+/// the shortened path exists — so a copy destination that does not exist yet keeps `/private`). The Simulator
+/// (`/Users/…`) and Linux never see this, which is why a plain `standardizedFileURL.path` comparison passed there
+/// and failed on the iPad (IOS_ALL-report-2026-11-29).
+///
+/// How: (1) resolve symlinks of the deepest *existing* ancestor and re-append the not-yet-existing tail —
+/// `resolvingSymlinksInPath()` leaves a path untouched when its leaf does not exist (swift-corelibs-foundation), and
+/// a copy destination is logged before it exists; (2) standardize (`.`/`..`, trailing slash); (3) deterministically
+/// strip a leading `/private` when the remainder is under `/var` or `/tmp` (Darwin: `/var` → `/private/var`,
+/// `/tmp` → `/private/tmp`; Darwin's own resolution may pick either spelling). Step 3 does not depend on the file
+/// existing, so both spellings of one location always compare equal; distinct files still compare different
+/// (identity and order assertions keep their strength).
+func canonicalPath(_ url: URL) -> String {
+    var existing = url.standardizedFileURL
+    var missingTail: [String] = []
+    while existing.path != "/", !FileManager.default.fileExists(atPath: existing.path) {
+        missingTail.insert(existing.lastPathComponent, at: 0)
+        existing = existing.deletingLastPathComponent()
+    }
+    var resolved = existing.resolvingSymlinksInPath()
+    for component in missingTail {
+        resolved.appendPathComponent(component)
+    }
+    let path = resolved.standardizedFileURL.path
+    let privatePrefix = "/private"
+    if path.hasPrefix(privatePrefix) {
+        let remainder = String(path.dropFirst(privatePrefix.count))
+        if remainder == "/var" || remainder == "/tmp" || remainder.hasPrefix("/var/") || remainder.hasPrefix("/tmp/") {
+            return remainder
+        }
+    }
+    return path
+}
+
 /// Unique temporary data directory, removed after the test.
 func makeTemporaryDirectory(_ testCase: XCTestCase, file: StaticString = #filePath, line: UInt = #line) -> URL {
     let directory = FileManager.default.temporaryDirectory

@@ -101,8 +101,8 @@ final class ImportCoordinationTests: XCTestCase {
             return XCTFail("expected the mode dialog, got \(String(describing: harness.model.importStage)); "
                            + "message: \(String(describing: harness.model.transferMessage?.text))")
         }
-        let pickedPath = picked.standardizedFileURL.path
-        let stagedPath = staged.standardizedFileURL.path
+        let pickedPath = canonicalPath(picked)
+        let stagedPath = canonicalPath(staged)
         XCTAssertEqual(harness.log.events, [
             "start \(pickedPath)",
             "coordinate-begin \(pickedPath)",
@@ -110,7 +110,7 @@ final class ImportCoordinationTests: XCTestCase {
             "coordinate-end \(pickedPath)",
             "stop \(pickedPath)",
         ], "start → coordinate { copy } → stop")
-        XCTAssertEqual(harness.coordinator.requestedURLs.map(\.standardizedFileURL.path), [pickedPath],
+        XCTAssertEqual(harness.coordinator.requestedURLs.map(canonicalPath), [pickedPath],
                        "coordinated exactly once, for the picked URL")
         XCTAssertEqual(try Data(contentsOf: staged), try Data(contentsOf: picked))
 
@@ -139,9 +139,9 @@ final class ImportCoordinationTests: XCTestCase {
         guard case .chooseMode(let staged)? = harness.model.importStage else {
             return XCTFail("expected the mode dialog; message: \(String(describing: harness.model.transferMessage?.text))")
         }
-        let pickedPath = picked.standardizedFileURL.path
-        let downloadedPath = downloaded.standardizedFileURL.path
-        let stagedPath = staged.standardizedFileURL.path
+        let pickedPath = canonicalPath(picked)
+        let downloadedPath = canonicalPath(downloaded)
+        let stagedPath = canonicalPath(staged)
         XCTAssertEqual(harness.log.events, [
             "start \(pickedPath)",
             "coordinate-begin \(pickedPath)",
@@ -169,7 +169,7 @@ final class ImportCoordinationTests: XCTestCase {
         XCTAssertThrowsError(try stager.stage(picked)) { error in
             XCTAssertEqual(error as? ImportError, .readFailed(FileErrorText.describe(failure)))
         }
-        let pickedPath = picked.standardizedFileURL.path
+        let pickedPath = canonicalPath(picked)
         XCTAssertEqual(harness.log.events, [
             "start \(pickedPath)",
             "coordinate-begin \(pickedPath)",
@@ -208,7 +208,7 @@ final class ImportCoordinationTests: XCTestCase {
             }
         }
         let events = harness.log.events
-        let path = missing.standardizedFileURL.path
+        let path = canonicalPath(missing)
         XCTAssertEqual(events.first, "start \(path)")
         XCTAssertEqual(events.last, "stop \(path)", "access stopped after a failed copy: \(events)")
         let copyIndex = try XCTUnwrap(events.firstIndex { $0.hasPrefix("copy ") })
@@ -270,7 +270,7 @@ final class ImportCoordinationTests: XCTestCase {
 
         let staged = try stager.stage(source)
         XCTAssertEqual(try Data(contentsOf: staged), bytes)
-        XCTAssertEqual(staged.deletingLastPathComponent().standardizedFileURL.path, staging.standardizedFileURL.path)
+        XCTAssertEqual(canonicalPath(staged.deletingLastPathComponent()), canonicalPath(staging))
 
         // Accessor runs synchronously; its error propagates out of the live coordinator.
         var calls = 0
@@ -395,7 +395,7 @@ final class RecordingReadCoordinator: FileReadCoordinating, @unchecked Sendable 
         lock.lock()
         requested.append(url)
         lock.unlock()
-        let path = url.standardizedFileURL.path
+        let path = canonicalPath(url)
         log.append("coordinate-begin \(path)")
         defer { log.append("coordinate-end \(path)") }
         switch behavior {
