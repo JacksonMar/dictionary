@@ -266,7 +266,7 @@ xcodegen generate && xcodebuild test -project VocabApp.xcodeproj -scheme VocabAp
 
 # iPhone app tests (simulator)
 xcodebuild test -project VocabApp.xcodeproj -scheme VocabMobile \
-  -destination 'platform=iOS Simulator,name=iPhone 16'
+  -destination 'platform=iOS Simulator,name=iPhone 16'   # or any available iPhone simulator
 ```
 
 Tests make no network requests and never touch your real dictionary. Contributor documentation lives in

@@ -208,7 +208,8 @@ _(вердикти Judge — нижче по етапах)_
 - Імпорт: копія всередині `NSFileCoordinator` (не завантажені iCloud-файли докачуються перед копіюванням); у тестах — прохідний координатор через протокол `FileReadCoordinating`. Свідомий компроміс: на час докачування UI блокується (файли малі); якщо на пристрої пауза помітна — винести staging з головного потоку окремим етапом.
 - Tester: +3 тести ядра, +8 мобільних (`ImportCoordinationTests`, з них 1 лише Darwin); мутанти вбито.
 - ⏳ Mac: компіляція `LiveFileReadCoordinator`, iOS 137 тестів (без підпису 135 + 2 Keychain); пристрій — `I6.md`.
-- 2026-11-29, Mac з підписом (Personal Team; звіт `manual-tests/IOS_ALL-report-2026-11-29.md`): симулятор iPhone 18 Pro **137/137** ✅ (Keychain з підписом ✅), macOS **113/113** ✅, компіляція `LiveFileReadCoordinator` ✅. Фізичний **iPad Pro (iPadOS 27.2.1)**: підпис, установка й запуск тестів з Personal Team ✅; 134/137 — 3 падіння лише в тестах (порівняння рядків шляхів `/var` vs `/private/var`), поведінка коректна → виправлення тестів (Tester).
+- 2026-11-29, Mac з підписом (Personal Team; звіт `manual-tests/IOS_ALL-report-2026-11-29.md`): симулятор iPhone 18 Pro **137/137** ✅ (Keychain з підписом ✅), macOS **113/113** ✅, компіляція `LiveFileReadCoordinator` ✅. Фізичний **iPad Pro (iPadOS 27.2.1)**: підпис, установка й запуск тестів з Personal Team ✅; 134/137 — 3 падіння лише в тестах (порівняння рядків шляхів `/var` vs `/private/var`), поведінка коректна → Tester: `canonicalPath(_:)` у `MobileTestSupport.swift` (лише тести); Judge: PASS (Linux 131/0, 599/0). ⏳ Підтвердження на iPad (137/0).
+- Ручна перевірка на iPad — `manual-tests/IPAD_CHECK.md` (мінімальний набір + промпт; застосунок iPhone-only, на iPad — режим сумісності). iPhone — пізніше.
 
 ## Відкриті питання / невизначеності щодо macOS API
 

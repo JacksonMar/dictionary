@@ -272,7 +272,7 @@ xcodegen generate && xcodebuild test -project VocabApp.xcodeproj -scheme VocabAp
 
 # Тести застосунку для iPhone (симулятор)
 xcodebuild test -project VocabApp.xcodeproj -scheme VocabMobile \
-  -destination 'platform=iOS Simulator,name=iPhone 16'
+  -destination 'platform=iOS Simulator,name=iPhone 16'   # або будь-який наявний симулятор iPhone
 ```
 
 Тести не роблять мережевих запитів і не чіпають ваш справжній словник. Документація для розробників —
