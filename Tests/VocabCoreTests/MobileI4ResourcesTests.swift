@@ -135,7 +135,8 @@ final class MobileI4ResourcesTests: XCTestCase {
     // MARK: - App Intents metadata (Localizable.strings)
 
     /// System-read literals in `Mobile/Sources/Intents/*.swift` (titles, descriptions, parameters, summaries, enum
-    /// display representations, App Shortcut short titles).
+    /// display representations). I7: App Shortcuts no longer have `shortTitle:` (iOS 17-only; see
+    /// `MobileI7CompatibilityTests.testAppShortcutsAvoidIOS17OnlyParameters`).
     private func intentMetadataLiterals() throws -> Set<String> {
         let patterns = [
             #"LocalizedStringResource\s*=\s*"([^"\n]+)""#,
@@ -145,7 +146,6 @@ final class MobileI4ResourcesTests: XCTestCase {
             #"Summary\("([^"\n]+)""#,
             #"TypeDisplayRepresentation\s*=\s*"([^"\n]+)""#,
             #"^\s*\.\w+:\s*"([^"\n]+)",?\s*$"#,
-            #"shortTitle:\s*"([^"\n]+)""#,
         ]
         var literals: Set<String> = []
         for (_, text) in try sources(in: "Mobile/Sources/Intents") {
