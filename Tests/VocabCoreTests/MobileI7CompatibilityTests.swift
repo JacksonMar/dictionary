@@ -4,7 +4,8 @@ import XCTest
 /// I7 (IOS_PLAN DI1) — Linux-side checks that the iOS targets really support iOS 16 (iPhone 8 / 8 Plus / X end on
 /// iOS 16.7). The iOS targets cannot be built on Linux, so these tests read the repository sources:
 /// - deployment targets: `project.yml` iOS "16.0" (no per-target overrides), `Package.swift` `.iOS(.v16)`;
-/// - no iOS 17+ API in `Mobile/Sources`, `Extensions/*/Sources`, `Sources/VocabCore` outside an
+/// - no iOS 17+ API in `Mobile/Sources`, `Extensions/*/Sources`, `Sources/VocabCore` and the `App/Sources` files
+///   that `project.yml` compiles into `VocabMobile`, outside an
 ///   `if #available(iOS 17…)` branch / `@available(iOS 17…)` declaration (a quote- and comment-aware scan);
 /// - raw `.onChange(` only inside `Compatibility.swift` (everything else goes through `onChangeCompat`);
 /// - `AppShortcut` without the iOS 17-only `shortTitle:` / `systemImageName:` (cannot be `#available`-gated);
@@ -28,7 +29,23 @@ final class MobileI7CompatibilityTests: XCTestCase {
         try String(contentsOf: Self.url(relativePath), encoding: .utf8)
     }
 
-    /// Every `.swift` file (recursively) under the iOS-compiled source roots, as repository-relative paths.
+    /// Single `.swift` files that `project.yml` adds to iOS targets by path (`- App/Sources/….swift` list items:
+    /// `KeychainSecretStore`, `OSLogSink`, `SpeechService`, `RenderingLanguageTexts` in `VocabMobile`). The macOS
+    /// target lists `App/Sources` inline (`sources: [App/Sources, …]`), so every such list item is iOS-compiled.
+    private func projectYmlSharedAppFiles() throws -> [String] {
+        let yml = try source("project.yml")
+        var files: [String] = []
+        for line in yml.components(separatedBy: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard trimmed.hasPrefix("- App/") else { continue }
+            let path = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+            if path.hasSuffix(".swift") { files.append(path) }
+        }
+        return files
+    }
+
+    /// Every `.swift` file (recursively) under the iOS-compiled source roots, plus the shared `App/Sources` files
+    /// from `project.yml`, as repository-relative paths.
     private func iOSSwiftFiles() throws -> [String] {
         var roots = ["Mobile/Sources", "Sources/VocabCore"]
         let extensions = try FileManager.default.contentsOfDirectory(atPath: Self.url("Extensions").path).sorted()
@@ -44,7 +61,13 @@ final class MobileI7CompatibilityTests: XCTestCase {
                 if relative.hasSuffix(".swift") { files.append(root + "/" + relative) }
             }
         }
-        return files.sorted()
+        let shared = try projectYmlSharedAppFiles()
+        XCTAssertGreaterThanOrEqual(shared.count, 4, "project.yml shared App/Sources files: \(shared)")
+        for file in shared {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: Self.url(file).path), "project.yml lists missing \(file)")
+        }
+        files += shared
+        return Array(Set(files)).sorted()
     }
 
     // MARK: - Source stripping
@@ -239,10 +262,12 @@ final class MobileI7CompatibilityTests: XCTestCase {
 
     func testNoUngatedIOS17APIsInIOSSources() throws {
         let files = try iOSSwiftFiles()
-        // Sanity: the scan sees the app, both extensions and the core.
+        // Sanity: the scan sees the app, both extensions, the core and the shared App/Sources files.
         for expected in ["Mobile/Sources/Views/Compatibility.swift", "Mobile/Sources/VocabMobileApp.swift",
                          "Extensions/Widget/Sources/VoiceCaptureWidget.swift", "Extensions/Share/Sources/ShareView.swift",
-                         "Sources/VocabCore/Languages/Italian.swift"] {
+                         "Sources/VocabCore/Languages/Italian.swift", "App/Sources/Platform/KeychainSecretStore.swift",
+                         "App/Sources/Platform/OSLogSink.swift", "App/Sources/Platform/SpeechService.swift",
+                         "App/Sources/Views/RenderingLanguageTexts.swift"] {
             XCTAssertTrue(files.contains(expected), "scan misses \(expected)")
         }
         var violations: [Violation] = []

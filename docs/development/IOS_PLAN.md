@@ -373,7 +373,8 @@ macOS-застосунку), конфлікти D1, варіанти IT збер
 `AVAudioSession.requestRecordPermission`/`recordPermission`), `VoiceCaptureWidget` (`containerBackground` лише iOS 17),
 `VocabShortcuts` (без `shortTitle`/`systemImageName`), README.
 - Правило: кожен API iOS 17+ — лише за `#available(iOS 17.0, *)`; на iOS 17+ виконується той самий код, що й до I7
-  (єдиний виняток — `scenePhase` спостерігається на кореневому view, а не на `Scene`; ефект той самий).
+  (винятки: `scenePhase` спостерігається на кореневому view, а не на `Scene` — ефект той самий; `AppShortcut` без
+  `shortTitle`/`systemImageName` і на iOS 17+ — плитка в «Швидких командах» показує назву дії й значок застосунку).
 - Перевірка — лише на Mac (Linux-заглушки доступність не перевіряють): збірка всіх iOS-таргетів без помилок і нових
   попереджень, тести симулятора, запуск на iPhone з iOS 16.
 

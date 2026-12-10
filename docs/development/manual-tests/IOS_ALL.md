@@ -12,7 +12,8 @@ iOS-збірка відбудеться після I5. Цей файл — **о�
 Мета: зібрати й протестувати macOS-застосунок (регресія) та iOS-застосунок у симуляторі, повернути вивід дослівно.
 
 0. Передумови: `sw_vers`, `xcodebuild -version`, `xcodegen --version`, `xcrun simctl list devices available | grep iPhone`.
-   Якщо симулятора «iPhone 16» немає — підставити наявний iPhone в усі команди нижче.
+   Симулятор — будь-який наявний iPhone (на Xcode 27.2 раніше — «iPhone 18 Pro»); список:
+   `xcrun simctl list devices available | grep -i iphone`. Назву підставити в усі команди нижче замість <iPhone>.
    Перевірити, що існує Config/Local.xcconfig (gitignored; Team ID і префікс — від користувача, у звіт НЕ вставляти)
    і що `git status --porcelain Config/` його не показує.
    Якщо Config/Local.xcconfig немає — НЕ створювати його й не вигадувати Team ID: спитати користувача
@@ -22,7 +23,7 @@ iOS-збірка відбудеться після I5. Цей файл — **о�
 2. macOS-регресія (ядро змінювалось в I1a, I2a, I3, I4, I5):
    xcodebuild test -project VocabApp.xcodeproj -scheme VocabApp -destination 'platform=macOS' CODE_SIGN_IDENTITY=-
 3. iOS-тести в симуляторі:
-   xcodebuild test -project VocabApp.xcodeproj -scheme VocabMobile -destination 'platform=iOS Simulator,name=iPhone 16'
+   xcodebuild test -project VocabApp.xcodeproj -scheme VocabMobile -destination 'platform=iOS Simulator,name=<iPhone>'
    Якщо падає на підписі (iU8) — повторити з: DEVELOPMENT_TEAM= CODE_SIGNING_ALLOWED=NO
    (тоді Keychain-тести можуть падати з -34018 errSecMissingEntitlement — це середовище, записати).
 4. Збірка всіх iOS-таргетів (застосунок + VocabShare + VocabWidget, метадані App Intents):
@@ -46,7 +47,7 @@ iOS-збірка відбудеться після I5. Цей файл — **о�
 
 | Набір | Очікування |
 |---|---|
-| Linux (довідково, вже перевірено) | ядро `swift test` — **599** (I6: +3 `InboxIngestorTests`), 0 падінь; мобільний харнес — **131** (106 + 18 `MobileTransferTests` + 7 `ImportCoordinationTests`), 0 падінь |
+| Linux (довідково, вже перевірено) | ядро `swift test` — **610** (I6: +3 `InboxIngestorTests`; I7: +11 `MobileI7CompatibilityTests`), 0 падінь; мобільний харнес — **131** (106 + 18 `MobileTransferTests` + 7 `ImportCoordinationTests`), 0 падінь |
 | macOS `-scheme VocabApp` | `** TEST SUCCEEDED **`, 0 падінь; кількість — записати N; macOS-файли не змінювались, ядро — лише адитивно, тож N має дорівнювати останньому macOS-прогону до iOS-етапів (за PROGRESS: 113 після M9; якщо інше — пояснити різницю) |
 | iOS `-scheme VocabMobile` | `** TEST SUCCEEDED **`, 0 падінь; **137** = 111 (до I5) + 18 `MobileTransferTests` + 8 `ImportCoordinationTests` (I6: 7 як у Linux-харнесі + `testLiveCoordinatorCopiesLocalFile` — лише Darwin, справжній `NSFileCoordinator`); 18 `MobileTransferTests` (план — 6: `testExportRoundTripsThroughCoreImporter`, `testExportFileNameAndContentType`, `testImportCopiesSecurityScopedFileBeforeReading`, `testMergeReportShown`, `testReplaceMakesBackup`, `testImportedPendingProcessedOnce`; додатково 12: скасування, помилки файлу, блокування паралельного перенесення, звіт UK/обрізання причин, ready → 0 запитів, недоступність до завантаження). Лише на iOS (не в Linux-харнесі): hosted `AppLaunchTests`, Keychain-тести, `InfoPlistMobileTests` з бандла |
 
