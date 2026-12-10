@@ -212,6 +212,12 @@ _(вердикти Judge — нижче по етапах)_
 - 2026-11-29, iPad (проміжний звіт `manual-tests/IPAD-report-2026-11-29.md`, коміт 90785a7): автотести **137/137** ✅ (виправлення шляхів підтверджено); App Group у VocabMobile і VocabShare ✅; кроки 1–3 ✅ (мова UK миттєво, ключ у Keychain, `hello` голосом → додано). Відкрито: повтор `hello` голосом — не зафіксовано картку «Already in the dictionary». Код (`VoiceCaptureResult.make` → `NotificationText` `.duplicate`) таку картку показує; Mac має окремий словник (синхронізація лише експорт/імпорт), тож відсутність на Mac — очікувано. Треба з'ясувати: що саме показала картка, скільки записів `hello` у списку, чи був запит (Console). Решта кроків 4–15 — далі.
 - Ручна перевірка на iPad — `manual-tests/IPAD_CHECK.md` (мінімальний набір + промпт; застосунок iPhone-only, на iPad — режим сумісності). iPhone — пізніше.
 
+#### I7 — мінімальна iOS 16 (2026-12-10)
+Рішення користувача: знизити мінімальну iOS до 16, бо iPhone 8 Plus користувача оновлюється лише до iOS 16.7 (DI1, iU12).
+- Ітерація 1: Developer — ціль iOS 16.0 (`project.yml`, `Package.swift`), `Compatibility.swift` (`EmptyStateView`, `onChangeCompat`, `compatTopBar*`), `AVAudioSession` замість `AVAudioApplication` на iOS 16, віджет без `containerBackground` на iOS 16, спостереження `scenePhase` перенесено з `Scene` на кореневий view після `.id`, App Shortcuts без `shortTitle`/`systemImageName`. Tester — `MobileI7CompatibilityTests` (11 тестів, сканер неогороджених API iOS 17), мутації 16/16, `manual-tests/I7.md`; ядро 610/0, Mobile 131/0. Judge: **FAIL** — у чеклісті не було робочої перевірки, що Xcode 27.2 ще приймає ціль 16 (Xcode мовчки піднімає ціль і лише попереджає).
+- Ітерація 2: Developer — у `I7.md` крок P5/0a (фактичний `IPHONEOS_DEPLOYMENT_TARGET` для всіх iOS-цілей), попередження «supported deployment target versions» = ❌, план Б (1a); сканер покриває й спільні `App/Sources`; дрібні правки документів. Judge: **PASS** (ядро 610/0).
+- ⏳ Mac: чи приймає Xcode 27.2 ціль iOS 16 (P5/0a, B3), симулятор 137, macOS 113, установка на iPhone 8 Plus (iOS 16.7) і перевірки розділу 3, регресія на iPad — `manual-tests/I7.md`.
+
 ## Відкриті питання / невизначеності щодо macOS API
 
 Повний перелік і план перевірки — `ARCHITECTURE.md`, розділ «Невизначеності щодо macOS API» (U1–U12). Коротко:
