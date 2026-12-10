@@ -18,7 +18,7 @@ struct EntryDetailView: View {
             if let entry = model.entry(id: entryID) {
                 details(entry)
             } else {
-                ContentUnavailableView(L10n.text(.repositoryNotFound), systemImage: "questionmark.folder")
+                EmptyStateView(title: L10n.text(.repositoryNotFound), systemImage: "questionmark.folder")
             }
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -54,7 +54,7 @@ struct EntryDetailView: View {
         .listStyle(.insetGrouped)
         .navigationTitle(entry.word)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .compatTopBarTrailing) {
                 Button(L10n.text(.commonEdit)) {
                     editingEntry = entry
                 }

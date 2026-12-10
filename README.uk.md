@@ -157,7 +157,7 @@ System Settings → General → Login Items.
 
 ## iPhone
 
-VocabApp має й застосунок для iPhone (iOS 17+), що працює з тим самим форматом словника. Він встановлюється з Xcode
+VocabApp має й застосунок для iPhone (iOS 16+), що працює з тим самим форматом словника. Він встановлюється з Xcode
 на вашому Mac — збірки в App Store немає. Достатньо безкоштовного Apple ID.
 
 ### Вимоги
@@ -165,7 +165,7 @@ VocabApp має й застосунок для iPhone (iOS 17+), що працю
 | Вимога | Примітки |
 |--------|----------|
 | Mac з Xcode 16 або новішим | Повний Xcode і [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`). |
-| iPhone з iOS 17 або новішою | Кабель USB для першої установки. |
+| iPhone з iOS 16 або новішою (iPhone 8 або новіший) | Кабель USB для першої установки. |
 | Apple ID | Підходить безкоштовний Apple ID (Personal Team); платний акаунт розробника — необов'язковий. |
 | API-ключ Anthropic | Такий самий, як на Mac; на iPhone вводиться окремо. |
 
@@ -255,7 +255,7 @@ Sources/VocabCore/     ядро: модель, сховище, клієнт Clau
 Tests/VocabCoreTests/  тести ядра
 App/                   застосунок macOS: інтерфейс SwiftUI/AppKit, провайдер Services, Keychain, сповіщення
 App/Tests/             тести застосунку (лише macOS)
-Mobile/                застосунок для iPhone (SwiftUI, iOS 17): голос, App Intents, перенесення; Mobile/Tests — iOS-тести
+Mobile/                застосунок для iPhone (SwiftUI, iOS 16+): голос, App Intents, перенесення; Mobile/Tests — iOS-тести
 Extensions/            розширення «Поділитися» і віджет для iPhone
 Config/                налаштування підпису (Local.example.xcconfig → ваш Local.xcconfig, у .gitignore)
 docs/development/      архітектура, вимоги, стан розробки й ручні чеклісти

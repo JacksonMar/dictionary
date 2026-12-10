@@ -153,7 +153,7 @@ Logs (the API key is never logged):
 
 ## iPhone
 
-VocabApp also has an iPhone app (iOS 17+) that works with the same dictionary format. It is installed from Xcode on
+VocabApp also has an iPhone app (iOS 16+) that works with the same dictionary format. It is installed from Xcode on
 your Mac — there is no App Store build. A free Apple ID is enough.
 
 ### Requirements
@@ -161,7 +161,7 @@ your Mac — there is no App Store build. A free Apple ID is enough.
 | Requirement | Notes |
 |-------------|-------|
 | Mac with Xcode 16 or later | The full Xcode app, plus [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`). |
-| iPhone with iOS 17 or later | A USB cable for the first install. |
+| iPhone with iOS 16 or later (iPhone 8 or newer) | A USB cable for the first install. |
 | Apple ID | A free Apple ID (Personal Team) works; a paid developer account is optional. |
 | Anthropic API key | The same kind of key as on the Mac; it is entered on the iPhone separately. |
 
@@ -249,7 +249,7 @@ Sources/VocabCore/     Core: model, storage, Claude API client, queue, import/ex
 Tests/VocabCoreTests/  Core tests
 App/                   macOS app: SwiftUI/AppKit UI, Services provider, Keychain, notifications
 App/Tests/             App tests (macOS only)
-Mobile/                iPhone app (SwiftUI, iOS 17): voice input, App Intents, transfer; Mobile/Tests — iOS tests
+Mobile/                iPhone app (SwiftUI, iOS 16+): voice input, App Intents, transfer; Mobile/Tests — iOS tests
 Extensions/            iPhone Share extension and widget
 Config/                Signing settings (Local.example.xcconfig → your gitignored Local.xcconfig)
 docs/development/      Architecture, requirements, progress and manual test checklists

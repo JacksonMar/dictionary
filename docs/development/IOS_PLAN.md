@@ -20,9 +20,9 @@ tmp + `moveItem`; описано single-flight для `ingest()` і завант
 
 | # | Питання | Рішення |
 |---|---|---|
-| DI1 | Мінімальна iOS | **iOS 17** (`AVAudioApplication`, Lock Screen віджети з `containerBackground`, зрілі App Intents). Потрібен iPhone XS/XR або новіший (iU12). Xcode **16+** (симулятор iPhone 16). |
+| DI1 | Мінімальна iOS | **iOS 16** (I7; спершу було iOS 17 — iPhone 8 Plus користувача закінчується на iOS 16.7). Потрібен iPhone 8 / 8 Plus / X або новіший. API iOS 17 (`ContentUnavailableView`, `onChange(of:initial:)`, `.topBarLeading`/`.topBarTrailing`, `containerBackground` віджета, `AVAudioApplication`) — лише за `#available(iOS 17.0, *)` з запасним шляхом для iOS 16 (`Mobile/Sources/Views/Compatibility.swift`); на iOS 17+ поведінка не змінилась. `AppShortcut` без `shortTitle`/`systemImageName` (лише iOS 17; впливали тільки на плитку в «Швидких командах»). Xcode **16+** (симулятор iPhone 16). |
 | DI2 | Обліковий запис Apple | Проєктуємо під **безкоштовний Apple ID** (Personal Team): установка кабелем з Xcode, профіль діє 7 днів. Нічого не використовує iCloud/CloudKit/Push/Associated Domains/Siri-entitlement. Перехід на платний акаунт = лише зміна team ID у локальному `Config/Local.xcconfig` (§6). Що реально працює з Personal Team — перевіряє спайк **I0** до початку роботи. |
-| DI3 | Ядро | `VocabCore` лишається Foundation-only і Linux-тестованим; додається `.iOS(.v17)` у `Package.swift`. Зміни ядра — малі, адитивні, з тестами на Linux (§3). |
+| DI3 | Ядро | `VocabCore` лишається Foundation-only і Linux-тестованим; додається `.iOS(.v16)` у `Package.swift` (до I7 — `.iOS(.v17)`). Зміни ядра — малі, адитивні, з тестами на Linux (§3). |
 | DI4 | Спільний Apple-код | **Без переміщення файлів macOS.** iOS-таргет підключає за шляхом уже платформонезалежні файли з `App/Sources/Platform/`: `KeychainSecretStore.swift` (Security), `SpeechService.swift` (AVFoundation), `OSLogSink.swift` (os), `NetworkMonitor.swift` (Network). macOS-таргет не змінюється. Перенесення в `Shared/` — можливе пізніше, окремим кроком. |
 | DI5 | `AppModel` | macOS `AppModel` **не рефакторимо** (AppKit-панелі, LoginItem тощо). Для iOS — окремий `MobileAppModel` поверх тих самих use-case ядра. Спільну логіку виносимо в ядро, а не в спільний UI-шар. |
 | DI6 | Де живе `dictionary.json` на iPhone | У **власному контейнері застосунку** (`Application Support/VocabApp/`, як на Mac) — не в App Group. Єдиний процес, що пише словник, — застосунок. Розширення в словник **не пишуть** (§4). |
@@ -45,7 +45,7 @@ tmp + `moveItem`; описано single-flight для `ingest()` і завант
 ## 2. Структура (нові каталоги; macOS-частина без змін)
 
 ```
-Package.swift                      # + .iOS(.v17)
+Package.swift                      # + .iOS(.v16) (до I7 — .v17)
 Sources/VocabCore/                 # + Inbox/, зміни §3
 Mobile/
   Info.plist  VocabMobile.entitlements
@@ -83,7 +83,7 @@ docs/development/manual-tests/I0.md … I5.md
 
 `project.yml`: нові таргети `VocabMobile` (application, iOS), `VocabShare` (app-extension), `VocabWidget`
 (app-extension, WidgetKit), `VocabMobileTests` (bundle.unit-test, TEST_HOST = VocabMobile); схема `VocabMobile`.
-`options.deploymentTarget` + `iOS: "17.0"`. iOS-таргети: `configFiles` → `Config/Signing.xcconfig`,
+`options.deploymentTarget` + `iOS: "16.0"` (до I7 — `"17.0"`). iOS-таргети: `configFiles` → `Config/Signing.xcconfig`,
 `CODE_SIGN_STYLE: Automatic`, `CODE_SIGN_IDENTITY` перевизначається на рівні iOS-таргетів (базове `"-"` — для macOS).
 Наявні `VocabApp`/`VocabAppTests` не змінюються. Набір таргетів може скоротитися за рішенням I0 (План Б).
 
@@ -101,7 +101,7 @@ Info.plist `VocabMobile`: `NSMicrophoneUsageDescription`, `NSSpeechRecognitionUs
 ## 3. Зміни ядра (Linux-тести, Docker `swift:6.0-noble`)
 
 ### 3.1 Збірка під iOS (етап I1a)
-- `Package.swift`: `platforms: [.macOS(.v13), .iOS(.v17)]`.
+- `Package.swift`: `platforms: [.macOS(.v13), .iOS(.v17)]` (I7: `.iOS(.v16)`).
 - `AppPaths.standard`: `FileManager.homeDirectoryForCurrentUser` **недоступний на iOS** → fallback через
   `URL(fileURLWithPath: NSHomeDirectory())` (є на всіх платформах); поведінка на macOS не змінюється.
 - `ProcessingTrigger`: + `.foreground` (повернення на передній план), `.inbox` (після інжесту). **Наслідок:**
@@ -205,7 +205,7 @@ public actor InboxIngestor {
 
 ---
 
-## 5. Екрани (SwiftUI, iOS 17)
+## 5. Екрани (SwiftUI, iOS 16+; API iOS 17 — за `#available`, DI1)
 
 - **Список** (`EntryListView`, `NavigationStack`): `.searchable`; toolbar — сегментний `Picker` EN | IT
   (`displayLanguageID`), меню сортування (`EntrySort`), «+», шестерня. Рядок: слово (жирне) + транскрипція, переклади,
@@ -237,7 +237,7 @@ public actor InboxIngestor {
   скопіювати в `Local.xcconfig` (ручний вибір у Xcode зникає при `xcodegen generate`, файл — ні).
 - Перехід на платний акаунт: змінити `VOCAB_DEVELOPMENT_TEAM` (і за бажання префікс) → `xcodegen generate` → Run.
   Код і `project.yml` не змінюються.
-- Що користувач має зробити: Mac з Xcode 16+, `brew install xcodegen`; iPhone на iOS 17+; кабель; на iPhone —
+- Що користувач має зробити: Mac з Xcode 16+, `brew install xcodegen`; iPhone на iOS 16+; кабель; на iPhone —
   Settings → Privacy & Security → **Developer Mode** (перезавантаження); після першої установки — Settings → General
   → VPN & Device Management → довірити сертифікат розробника; кожні 7 днів — повторний Run з Xcode (дані
   зберігаються, якщо застосунок не видаляти; перед цим бажано зробити експорт).
@@ -365,6 +365,18 @@ PromptBuilder}.swift`, `Languages/{LanguagePair,EnglishUkrainian}.swift`, `Proce
 `I5.md`: Mac → AirDrop/Files → iPhone (merge, replace), iPhone → `fileExporter` (Files/AirDrop) → Mac (імпорт у
 macOS-застосунку), конфлікти D1, варіанти IT збережено, повторна установка через 7 днів — дані на місці.
 
+### I7 — Мінімальна iOS 16 (iPhone 8 Plus, iOS 16.7)
+**Файли:** `project.yml` (`iOS: "16.0"`), `Package.swift` (`.iOS(.v16)`), `Mobile/Sources/Views/Compatibility.swift`
+(`EmptyStateView`, `onChangeCompat(of:initial:_:)`, `ToolbarItemPlacement.compatTopBarLeading`/`compatTopBarTrailing`),
+`EntryListView`, `EntryDetailView`, `AddWordSheet`, `VocabMobileApp` (спостереження `scenePhase` перенесено зі `Scene` на
+кореневий view — `Scene.onChange(of:initial:_:)` лише iOS 17), `SpeechRecognitionService` (iOS 16 —
+`AVAudioSession.requestRecordPermission`/`recordPermission`), `VoiceCaptureWidget` (`containerBackground` лише iOS 17),
+`VocabShortcuts` (без `shortTitle`/`systemImageName`), README.
+- Правило: кожен API iOS 17+ — лише за `#available(iOS 17.0, *)`; на iOS 17+ виконується той самий код, що й до I7
+  (єдиний виняток — `scenePhase` спостерігається на кореневому view, а не на `Scene`; ефект той самий).
+- Перевірка — лише на Mac (Linux-заглушки доступність не перевіряють): збірка всіх iOS-таргетів без помилок і нових
+  попереджень, тести симулятора, запуск на iPhone з iOS 16.
+
 ---
 
 ## 8. Економія токенів (без змін правил)
@@ -411,7 +423,7 @@ macOS-застосунку), конфлікти D1, варіанти IT збер
 - **iU8** Симулятор: чи проходить `xcodebuild test` з entitlement App Groups без команди; План Б —
   `CODE_SIGNING_ALLOWED=NO`. Закриває I0.
 - **iU10** Чи потрібна фонова обробка inbox (`BGAppRefreshTask`) — вирішить користувач після I3.
-- **iU12** Модель iPhone і версія iOS користувача (≥ 17?); версія Xcode на Mac (≥ 16?).
+- **iU12** Модель iPhone і версія iOS користувача (≥ 17?); версія Xcode на Mac (≥ 16?). Закрито I7: iPhone 8 Plus, iOS 16.7 → мінімальна iOS 16 (DI1).
 - **iU13** Чи немає в ядрі інших macOS-only API, крім `homeDirectoryForCurrentUser` (виявить збірка I1a).
 - **iU14** `AVAudioSession` (запис) і `AVSpeechSynthesizer` (озвучення одразу після запису) на пристрої.
 - **iU15 (питання користувачу)** Голос: (а) завжди підтверджувати розпізнане перед додаванням, чи (б) додавати одразу,

@@ -44,9 +44,21 @@ final class SpeechRecognitionService: SpeechRecognizing {
         guard speechStatus == .authorized else {
             return VoicePermissionStatus.combine(speech: speechStatus, microphone: Self.microphoneStatus())
         }
-        // iOS 17: `AVAudioApplication.requestRecordPermission()` (замість застарілого методу `AVAudioSession`).
-        let granted = await AVAudioApplication.requestRecordPermission()
+        let granted = await Self.requestRecordPermission()
         return granted ? .authorized : .denied
+    }
+
+    /// Дозвіл мікрофона: iOS 17+ — `AVAudioApplication.requestRecordPermission()` (як до I7); iOS 16 —
+    /// `AVAudioSession.requestRecordPermission(_:)` (у iOS 17 застарілий; колбек на довільній черзі, тож `@Sendable`).
+    private nonisolated static func requestRecordPermission() async -> Bool {
+        if #available(iOS 17.0, *) {
+            return await AVAudioApplication.requestRecordPermission()
+        }
+        return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            AVAudioSession.sharedInstance().requestRecordPermission { @Sendable (granted: Bool) in
+                continuation.resume(returning: granted)
+            }
+        }
     }
 
     /// `requestAuthorization` викликає колбек на довільній черзі; `@Sendable` колбек не має ізоляції актора.
@@ -73,9 +85,23 @@ final class SpeechRecognitionService: SpeechRecognizing {
         }
     }
 
-    /// `AVAudioApplication.shared.recordPermission` (iOS 17). Тип переліку навмисно не називаємо явно.
+    /// Стан дозволу мікрофона: iOS 17+ — `AVAudioApplication.shared.recordPermission` (як до I7); iOS 16 —
+    /// `AVAudioSession.sharedInstance().recordPermission`. Обидва переліки мають ті самі три випадки; їхні типи
+    /// навмисно не називаємо явно.
     private nonisolated static func microphoneStatus() -> VoicePermissionStatus {
-        switch AVAudioApplication.shared.recordPermission {
+        if #available(iOS 17.0, *) {
+            switch AVAudioApplication.shared.recordPermission {
+            case .granted:
+                return .authorized
+            case .denied:
+                return .denied
+            case .undetermined:
+                return .notDetermined
+            @unknown default:
+                return .notDetermined
+            }
+        }
+        switch AVAudioSession.sharedInstance().recordPermission {
         case .granted:
             return .authorized
         case .denied:

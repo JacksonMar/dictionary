@@ -49,7 +49,7 @@ struct VoiceCaptureWidgetView: View {
 
     var body: some View {
         content
-            .containerBackground(.fill.tertiary, for: .widget)
+            .modifier(WidgetBackgroundModifier())
             .widgetURL(Self.voiceURL)
     }
 
@@ -90,6 +90,20 @@ struct VoiceCaptureWidgetView: View {
                     .multilineTextAlignment(.center)
             }
             .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+/// Тло віджета (I7, IOS_PLAN DI1): `containerBackground(_:for:)` — лише iOS 17 (там воно обов'язкове, інакше система
+/// показує заглушку замість віджета). На iOS 16 тла не додаємо: систему влаштовує вміст без нього (системне тло на
+/// «Домівці», прозоре на заблокованому екрані).
+struct WidgetBackgroundModifier: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            content.containerBackground(.fill.tertiary, for: .widget)
+        } else {
+            content
         }
     }
 }

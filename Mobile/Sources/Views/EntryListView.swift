@@ -22,13 +22,13 @@ struct EntryListView: View {
                 .navigationTitle(L10n.text(.mobileListTitle))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItem(placement: .compatTopBarLeading) {
                         settingsButton
                     }
                     ToolbarItem(placement: .principal) {
                         languagePicker
                     }
-                    ToolbarItemGroup(placement: .topBarTrailing) {
+                    ToolbarItemGroup(placement: .compatTopBarTrailing) {
                         sortMenu
                         addButton
                     }
@@ -63,11 +63,11 @@ struct EntryListView: View {
     @ViewBuilder
     private var content: some View {
         if let loadError = model.loadError {
-            ContentUnavailableView {
-                Label(L10n.text(.mobileLoadErrorTitle), systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(loadError)
-            }
+            EmptyStateView(
+                title: L10n.text(.mobileLoadErrorTitle),
+                systemImage: "exclamationmark.triangle",
+                description: loadError
+            )
         } else if !model.isLoaded {
             ProgressView(L10n.text(.mobileLoading))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -131,17 +131,17 @@ struct EntryListView: View {
     @ViewBuilder
     private var emptyOverlay: some View {
         if model.isDictionaryEmpty {
-            ContentUnavailableView {
-                Label(L10n.text(.mobileEmptyTitle), systemImage: "book.closed")
-            } description: {
-                Text(L10n.text(.mobileEmptyMessage))
-            }
+            EmptyStateView(
+                title: L10n.text(.mobileEmptyTitle),
+                systemImage: "book.closed",
+                description: L10n.text(.mobileEmptyMessage)
+            )
         } else if model.hasNoSearchResults {
-            ContentUnavailableView {
-                Label(L10n.text(.mobileNoResultsTitle), systemImage: "magnifyingglass")
-            } description: {
-                Text(L10n.text(.dictionaryNoResults, ["query": model.query.normalizedSearchText]))
-            }
+            EmptyStateView(
+                title: L10n.text(.mobileNoResultsTitle),
+                systemImage: "magnifyingglass",
+                description: L10n.text(.dictionaryNoResults, ["query": model.query.normalizedSearchText])
+            )
         }
     }
 

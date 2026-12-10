@@ -65,12 +65,12 @@ struct AddWordSheet: View {
                     isFieldFocused = true
                 }
             }
-            .onChange(of: voice.phase) { (_: VoiceCaptureModel.Phase, newPhase: VoiceCaptureModel.Phase) in
+            .onChangeCompat(of: voice.phase) { (newPhase: VoiceCaptureModel.Phase) in
                 if newPhase != .idle {
                     isFieldFocused = false
                 }
             }
-            .onChange(of: router.route, initial: true) { (_: AppRoute, _: AppRoute) in
+            .onChangeCompat(of: router.route, initial: true) { (_: AppRoute) in
                 guard let launch = router.takeVoiceCapture() else { return }
                 isFieldFocused = false
                 let voice = self.voice
