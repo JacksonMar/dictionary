@@ -110,6 +110,39 @@ public actor DictionaryRepository {
         try update(entry, replacingVariants: false)
     }
 
+    /// I8: зміни з редактора, відкритого для `original`. Поки він був відкритий, запис міг змінитися (відповідь
+    /// Claude) або отримати інший `id` (те саме слово з іншого пристрою). Тому на поточний запис переносяться лише
+    /// поля, які змінив користувач. `ready`-запис лишається `ready`: інакше синхронізація скасувала б зміни, бо
+    /// `ready` завжди перемагає незавершений запис.
+    @discardableResult
+    public func update(_ edited: Entry, openedFrom original: Entry) throws -> Entry {
+        try ensureLoaded()
+        guard let current = entries.first(where: { $0.id == edited.id })
+            ?? entries.first(where: { WordIdentity($0) == WordIdentity(original) }) else {
+            throw RepositoryError.notFound(edited.id)
+        }
+        var result = current
+        func apply<Value: Equatable>(_ field: WritableKeyPath<Entry, Value>) {
+            if edited[keyPath: field] != original[keyPath: field] {
+                result[keyPath: field] = edited[keyPath: field]
+            }
+        }
+        apply(\.word)
+        apply(\.lemma)
+        apply(\.partOfSpeech)
+        apply(\.transcription)
+        apply(\.translations)
+        apply(\.example)
+        if current.status == .ready {
+            // `ready` без перекладів — невалідний запис.
+            if result.translations.isEmpty { result.translations = current.translations }
+        } else {
+            apply(\.status)
+            apply(\.lastError)
+        }
+        return try update(result)
+    }
+
     /// `replacingVariants: true` — `variants`, `sourceLanguage` і `languageHint` беруться з аргументу (лише
     /// `EntryProcessor`).
     /// Дубль перевіряється **лише** за англійським `key(word)` проти англійських ключів інших записів пари і

@@ -70,7 +70,13 @@ final class FailingFileSystem: FileSystem, @unchecked Sendable {
         return try base.readData(at: url)
     }
 
+    /// Викликається перед першим записом — перевірити стан, який лишився б після аварійного завершення.
+    var beforeWrite: (() -> Void)?
+
     func writeData(_ data: Data, to url: URL) throws {
+        let hook = beforeWrite
+        beforeWrite = nil
+        hook?()
         try check(.writeData)
         try base.writeData(data, to: url)
     }

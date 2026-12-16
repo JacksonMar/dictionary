@@ -144,9 +144,12 @@ Sources/VocabCore/Repository/DictionaryRepository  # позначки, mergeSync
 Sources/VocabCore/Sync/SyncMerger.swift            # чиста функція
 Sources/VocabCore/Sync/RemoteDictionaryStore.swift # протокол: download / upload(expectedRevision)
 Sources/VocabCore/Sync/SyncService.swift           # actor: цикл, single-flight, стан
+Sources/VocabCore/Sync/SyncScheduler.swift         # тригери «зміна словника» і таймер
 Sources/VocabCore/Sync/Dropbox/                    # OAuth, токени, HTTP-клієнт, помилки
 Sources/VocabCore/Settings, Security, Localization # App key, назва, SecretKey, тексти
-App/Sources/Platform/PKCEGenerator.swift           # CryptoKit; спільний з iOS за шляхом (DI4)
+App/Sources/Platform/CryptoSHA256Hasher.swift      # CryptoKit; спільний з iOS за шляхом (DI4)
+App/Sources/Sync/SyncModel.swift                   # стан розділу Налаштувань, тригери; спільний з iOS
+App/Sources/Views/SyncSettingsSection.swift        # розділ Налаштувань; спільний з iOS
 App/Sources/…, Mobile/Sources/…                    # розділ Налаштувань, тригери
 ```
 

@@ -154,7 +154,7 @@ final class DropboxAccountManagerTests: XCTestCase {
             XCTFail("expected failure")
         } catch {}
         device.fixture.fileSystem.stopFailing()
-        XCTAssertNil(device.settings.syncConnection)
+        XCTAssertEqual(device.settings.syncConnection?.isActive, false)
         XCTAssertNil(try device.secrets.readSecret(for: .dropboxRefreshToken))
         status = await device.service.currentStatus
         XCTAssertEqual(status.phase, .disconnected)
@@ -176,6 +176,69 @@ final class DropboxAccountManagerTests: XCTestCase {
         }
         XCTAssertNil(device.settings.syncConnection)
         XCTAssertNil(dropbox.file())
+    }
+
+    func testKeychainFailureDuringSwitchKeepsOldConnection() async throws {
+        let secrets = FlakySecretStore()
+        let device = try await makeDevice(secrets: secrets)
+        try await device.add("run")
+        try await device.login()
+        let connection = device.settings.syncConnection
+        device.settings.syncDictionaryName = "other"
+        secrets.failWrites = true
+        do {
+            try await device.login()
+            XCTFail("expected failure")
+        } catch {
+            guard case .secretStorage? = error as? SyncError else { return XCTFail("\(error)") }
+        }
+        XCTAssertEqual(device.settings.syncConnection, connection)
+        try await device.add("swim")
+        let status = await device.service.sync()
+        XCTAssertNil(status.lastError)
+        XCTAssertEqual(try dropbox.words(), ["run", "swim"])
+        XCTAssertNil(dropbox.file("/other.json"))
+    }
+
+    /// Збій під час повторного входу до того самого словника не має повертати слова, видалені до входу.
+    func testDeletionSurvivesFailedReconnect() async throws {
+        let device = try await makeDevice()
+        try await device.add("run")
+        try await device.add("swim")
+        try await device.login()
+        dropbox.revokeAccess()
+        await device.service.sync()
+        device.clock.advance(by: 60)
+        try await device.delete("run")
+        var remote = try SyncFile.parse(try XCTUnwrap(dropbox.file()))
+        remote.entries.append(TestFixtures.entry(word: "fly"))
+        try dropbox.setFile(remote)
+
+        device.fixture.fileSystem.fail(.writeData)
+        do {
+            try await device.login()
+            XCTFail("expected failure")
+        } catch {}
+        device.fixture.fileSystem.stopFailing()
+        XCTAssertEqual(device.settings.syncConnection?.isActive, false)
+        let result = try await device.manager.finishLogin(code: FakeDropbox.code)
+        XCTAssertEqual(result, .connected)
+        XCTAssertEqual(try dropbox.words(), ["fly", "swim"])
+    }
+
+    /// Стан на диску, якщо застосунок завершився між записом словника і фіксацією підключення.
+    func testKnownDictionaryIsRememberedWhileConnecting() async throws {
+        let device = try await makeDevice()
+        try await device.add("run")
+        try await device.login()
+        try await device.manager.disconnect()
+        let target = device.settings.syncConnection?.target
+        var duringSave: SyncConnection?
+        device.fixture.fileSystem.beforeWrite = { [settings = device.settings] in duringSave = settings.syncConnection }
+        try dropbox.setFile(SyncState(entries: [TestFixtures.entry(word: "fly")]))
+        try await device.login()
+        XCTAssertEqual(duringSave?.target, target)
+        XCTAssertEqual(duringSave?.isActive, false)
     }
 
     // MARK: Видалення і різні словники
@@ -273,6 +336,76 @@ final class DropboxAccountManagerTests: XCTestCase {
         XCTAssertEqual(status.phase, .disconnected)
     }
 
+    func testKeychainFailureDuringDisconnectStillRevokes() async throws {
+        let secrets = FlakySecretStore()
+        let device = try await makeDevice(secrets: secrets)
+        try await device.login()
+        secrets.failDeletes = true
+        do {
+            _ = try await device.manager.disconnect()
+            XCTFail("expected failure")
+        } catch {
+            guard case .secretStorage? = error as? SyncError else { return XCTFail("\(error)") }
+        }
+        XCTAssertTrue(dropbox.isRevoked)
+        XCTAssertEqual(device.settings.syncConnection?.isActive, false)
+    }
+
+    func testDisconnectRevokesUnfinishedLogin() async throws {
+        let device = try await makeDevice()
+        try await device.add("run")
+        try await device.login()
+        device.settings.syncDictionaryName = "other"
+        try dropbox.setFile(SyncState(entries: [TestFixtures.entry(word: "fly")]), path: "/other.json")
+        try await device.login()
+        try await device.manager.disconnect()
+        let dropbox = self.dropbox
+        await waitUntil { dropbox.isRevoked }
+    }
+
+    func testDisconnectAfterRevokeOnWebsite() async throws {
+        let device = try await makeDevice()
+        try await device.login()
+        dropbox.revokeAccess()
+        let revoked = try await device.manager.disconnect()
+        XCTAssertTrue(revoked)
+    }
+
+    func testNewLoginRevokesPreviousTokensOnly() async throws {
+        let device = try await makeDevice()
+        try await device.add("run")
+        try await device.login()
+        try setRemote("swim")
+        device.settings.syncDictionaryName = "other"
+        try dropbox.setFile(SyncState(entries: [TestFixtures.entry(word: "fly")]), path: "/other.json")
+        let question = try await device.login()
+        XCTAssertEqual(question, .needsChoice(localCount: 1, remoteCount: 1))
+        // Новий вхід замість відповіді.
+        let dropbox = self.dropbox
+        try await device.login()
+        await waitUntil { dropbox.isRevoked("\(FakeDropbox.refreshToken)-2") }
+        _ = try await device.manager.finishLogin(choice: .merge)
+        await waitUntil { dropbox.isRevoked(FakeDropbox.refreshToken) }
+        let status = await device.service.sync()
+        XCTAssertNil(status.lastError)
+        XCTAssertEqual(try device.secrets.readSecret(for: .dropboxRefreshToken), "\(FakeDropbox.refreshToken)-3")
+        XCTAssertFalse(dropbox.isRevoked)
+    }
+
+    func testLastSyncTimeBelongsToCurrentDictionary() async throws {
+        let device = try await makeDevice()
+        try await device.add("run")
+        try await device.login()
+        XCTAssertNotNil(device.settings.lastSyncedAt)
+        device.settings.syncDictionaryName = "other"
+        dropbox.enqueue("upload", FakeDropbox.json(503, [:]))
+        try await device.login()
+        let status = await device.service.currentStatus
+        XCTAssertEqual(status.lastError, .server(status: 503))
+        XCTAssertNil(status.lastSyncedAt)
+        XCTAssertNil(device.settings.lastSyncedAt)
+    }
+
     func testRelaunchRestoresConnection() async throws {
         let device = try await makeDevice()
         try await device.login()
@@ -323,6 +456,25 @@ final class DropboxAccountManagerTests: XCTestCase {
         XCTAssertEqual(result, .connected)
     }
 
+    func testDoubleTapIsRejected() async throws {
+        let device = try await makeDevice()
+        _ = try await device.manager.beginLogin()
+        let manager = device.manager
+        let results = await withTaskGroup(of: SyncError?.self) { group -> [SyncError?] in
+            for _ in 0..<2 {
+                group.addTask {
+                    do { _ = try await manager.finishLogin(code: FakeDropbox.code); return nil } catch {
+                        return error as? SyncError
+                    }
+                }
+            }
+            return await group.reduce(into: []) { $0.append($1) }
+        }
+        XCTAssertEqual(results.filter { $0 == nil }.count, 1)
+        XCTAssertEqual(results.compactMap { $0 }, [.busy])
+        XCTAssertEqual(dropbox.count("token"), 1)
+    }
+
     func testNetworkFailureAfterExchangeDoesNotReuseCode() async throws {
         let device = try await makeDevice()
         _ = try await device.manager.beginLogin()
@@ -352,6 +504,10 @@ final class DropboxAccountManagerTests: XCTestCase {
         XCTAssertFalse(url.absoluteString.contains(verifier))
         // Сервер повторює надіслані дані в тексті помилок.
         var errors: [Error] = []
+        dropbox.enqueue("token", FakeDropbox.json(400, [
+            "error": "other \(verifier) WRONG-CODE-123456", "error_description": verifier,
+        ]))
+        do { _ = try await device.manager.finishLogin(code: "WRONG-CODE-123456") } catch { errors.append(error) }
         do { _ = try await device.manager.finishLogin(code: "WRONG-CODE-123456") } catch { errors.append(error) }
         _ = try await device.manager.finishLogin(code: FakeDropbox.code)
         let access = try XCTUnwrap(device.registeredSecrets.first { $0.hasPrefix("ACCESS-TOKEN") })
@@ -423,6 +579,21 @@ final class DropboxAccountManagerTests: XCTestCase {
         second.lastSyncedAt = nil
         XCTAssertNil(first.syncConnection)
         XCTAssertNil(first.lastSyncedAt)
+    }
+}
+
+private final class FlakySecretStore: SecretStore, @unchecked Sendable {
+    private let inner = InMemorySecretStore()
+    var failWrites = false
+    var failDeletes = false
+    func readSecret(for key: SecretKey) throws -> String? { try inner.readSecret(for: key) }
+    func writeSecret(_ value: String, for key: SecretKey) throws {
+        if failWrites { throw SecretStoreError.keychain(status: -1) }
+        try inner.writeSecret(value, for: key)
+    }
+    func deleteSecret(for key: SecretKey) throws {
+        if failDeletes { throw SecretStoreError.keychain(status: -1) }
+        try inner.deleteSecret(for: key)
     }
 }
 

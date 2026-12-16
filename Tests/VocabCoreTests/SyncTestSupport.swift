@@ -56,10 +56,12 @@ final class FakeDropbox: @unchecked Sendable {
     private var files: [String: (data: Data, revision: Int)] = [:]
     private var revisionCounter = 0
     private var tokenCounter = 0
-    private var validTokens: Set<String> = []
+    /// Access token → refresh token, з якого його отримано.
+    private var validTokens: [String: String] = [:]
+    private var issued: [String] = []
+    private var revokedTokens: Set<String> = []
     private var overrides: [String: [MockURLProtocol.Reply]] = [:]
     private var calls: [String] = []
-    private var revoked = false
 
     var accountID = "dbid:owner"
     var grantedScope: String? = "account_info.read files.content.read files.content.write"
@@ -84,8 +86,10 @@ final class FakeDropbox: @unchecked Sendable {
     }
 
     func expireAccessTokens() { locked { validTokens.removeAll() } }
-    func revokeAccess() { locked { validTokens.removeAll(); revoked = true } }
-    var isRevoked: Bool { locked { revoked } }
+    func revokeAccess() { locked { validTokens.removeAll(); revokedTokens.formUnion(issued + [Self.refreshToken]) } }
+    /// Жоден з виданих токенів більше не діє.
+    var isRevoked: Bool { locked { !issued.isEmpty && revokedTokens.isSuperset(of: issued) } }
+    func isRevoked(_ refreshToken: String) -> Bool { locked { revokedTokens.contains(refreshToken) } }
 
     func count(_ endpoint: String) -> Int { locked { calls.filter { $0 == endpoint }.count } }
 
@@ -132,7 +136,7 @@ final class FakeDropbox: @unchecked Sendable {
         if endpoint == "token" { return token(String(decoding: recorded.body, as: UTF8.self)) }
 
         let bearer = recorded.request.value(forHTTPHeaderField: "Authorization")?.dropFirst("Bearer ".count) ?? ""
-        guard validTokens.contains(String(bearer)) else {
+        guard let owner = validTokens[String(bearer)] else {
             return Self.json(401, ["error_summary": "expired_access_token/...", "error": [".tag": "expired_access_token"]])
         }
         let argument = recorded.request.value(forHTTPHeaderField: "Dropbox-API-Arg")
@@ -142,8 +146,8 @@ final class FakeDropbox: @unchecked Sendable {
         case "get_current_account":
             return Self.json(200, ["account_id": accountID, "name": ["display_name": "Test User"]])
         case "revoke":
-            validTokens.removeAll()
-            revoked = true
+            revokedTokens.insert(owner)
+            validTokens = validTokens.filter { $0.value != owner }
             return .response(status: 200, headers: [:], body: Data("null".utf8))
         case "download":
             guard let file = files[path] else {
@@ -174,16 +178,25 @@ final class FakeDropbox: @unchecked Sendable {
 
     private func token(_ body: String) -> MockURLProtocol.Reply {
         let isRefresh = body.contains("grant_type=refresh_token")
-        guard !(isRefresh && revoked), body.contains(isRefresh ? Self.refreshToken : Self.code) else {
+        let fields = Dictionary(body.split(separator: "&").map { field -> (String, String) in
+            let parts = field.split(separator: "=", maxSplits: 1).map(String.init)
+            return (parts[0], parts.count > 1 ? parts[1] : "")
+        }, uniquingKeysWith: { $1 })
+        let used = fields["refresh_token"] ?? ""
+        let isKnown = used == Self.refreshToken || issued.contains(used)
+        guard isRefresh ? isKnown && !revokedTokens.contains(used) : fields["code"] == Self.code else {
             return Self.json(400, ["error": "invalid_grant", "error_description": "bad \(body)"])
         }
-        revoked = false
+        // Кожен вхід дає новий refresh token; перший — `refreshToken`.
+        let refresh = isRefresh ? used : issued.isEmpty && revokedTokens.isEmpty
+            ? Self.refreshToken : "\(Self.refreshToken)-\(issued.count + 1)"
+        if !isRefresh { issued.append(refresh) }
         tokenCounter += 1
         let access = "ACCESS-TOKEN-\(tokenCounter)-abcdef"
-        validTokens = [access]
+        validTokens[access] = refresh
         var reply: [String: Any] = ["access_token": access, "expires_in": 14400, "token_type": "bearer"]
         if let grantedScope { reply["scope"] = grantedScope }
-        if !isRefresh { reply["refresh_token"] = Self.refreshToken }
+        if !isRefresh { reply["refresh_token"] = refresh }
         return Self.json(200, reply)
     }
 }

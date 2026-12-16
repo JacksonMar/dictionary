@@ -155,8 +155,10 @@ struct EntryEditorView: View {
     private func save() {
         isSaving = true
         let updated = form.applied(to: entry)
+        // Форма нормалізує поля (напр. ділить переклади комою), тож порівнювати треба з її початковим станом.
+        let opened = EntryFormData(entry: entry).applied(to: entry)
         Task { @MainActor in
-            let result = await model.update(updated)
+            let result = await model.update(updated, openedFrom: opened)
             isSaving = false
             if result != nil {
                 dismiss()

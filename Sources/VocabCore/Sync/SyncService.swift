@@ -22,6 +22,12 @@ public struct SyncStatus: Equatable, Sendable {
     public var phase: Phase
     public var lastSyncedAt: Date?
     public var lastError: SyncError?
+
+    public init(phase: Phase, lastSyncedAt: Date?, lastError: SyncError?) {
+        self.phase = phase
+        self.lastSyncedAt = lastSyncedAt
+        self.lastError = lastError
+    }
 }
 
 /// Цикл «download → merge → upload» (SYNC_PLAN §3). Одночасно працює одна операція; `sync()` під час неї чекає на
@@ -82,6 +88,7 @@ public actor SyncService {
         self.store = store
         lastSynced = nil
         pausedUntil = nil
+        status.lastSyncedAt = settings.lastSyncedAt
         updateStatus(phase: running == nil ? .idle : .syncing, error: nil)
     }
 
@@ -157,8 +164,12 @@ public actor SyncService {
 
     /// Синхронізація перед чергою Claude: повертається не пізніше ніж через `limit` секунд. Сам цикл після цього
     /// триває далі.
-    public func sync(waitingAtMost limit: TimeInterval) async {
-        guard store != nil else { return }
+    /// - Parameter preparation: робота, яка має завершитися до циклу (відновлення підключення); входить у `limit`.
+    public func sync(
+        waitingAtMost limit: TimeInterval,
+        after preparation: (@Sendable () async -> Void)? = nil
+    ) async {
+        guard store != nil || preparation != nil else { return }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             let gate = OneShotContinuation(continuation)
             let timer = Task {
@@ -166,6 +177,7 @@ public actor SyncService {
                 gate.resume()
             }
             Task {
+                await preparation?()
                 await self.sync()
                 gate.resume()
                 timer.cancel()

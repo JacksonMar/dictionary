@@ -332,6 +332,211 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertNil(status.lastError)
     }
 
+    /// Незавершений цикл старого словника не перетинається з новим підключенням.
+    func testConnectWaitsForRunningCycle() async throws {
+        let old = InMemoryRemoteStore()
+        let gate = Gate()
+        old.gate = gate
+        try await mac.add("run")
+        await mac.service.activate(old)
+        let service = mac.service
+        let cycle = Task { await service.sync() }
+        await waitUntil { old.downloads == 1 }
+        let new = InMemoryRemoteStore()
+        let connection = Task {
+            try await service.connect(new, isKnownDictionary: false, choice: nil, beforeSave: {}, didConnect: {})
+        }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(new.downloads, 0)
+        gate.open()
+        _ = await cycle.value
+        let result = try await connection.value
+        XCTAssertEqual(result, .connected)
+        XCTAssertEqual(try new.words(), ["run"])
+    }
+
+    // MARK: Планувальник
+
+    func testSchedulerUploadsOnceAfterChangesStop() async throws {
+        let store = InMemoryRemoteStore()
+        await mac.service.activate(store)
+        await mac.service.sync()
+        let scheduler = SyncScheduler(repository: mac.repository, sync: mac.service, changeDelay: 0.2, interval: 60)
+        await scheduler.start()
+        await scheduler.start()
+        for word in ["run", "swim", "fly"] { try await mac.add(word) }
+        XCTAssertEqual(store.uploads, 0)
+        await waitUntil(timeout: 5) { store.uploads > 0 }
+        try await Task.sleep(nanoseconds: 400_000_000)
+        XCTAssertEqual(store.uploads, 1)
+        XCTAssertEqual(try store.words(), ["fly", "run", "swim"])
+        await scheduler.stop()
+        try await mac.add("eat")
+        try await Task.sleep(nanoseconds: 400_000_000)
+        XCTAssertEqual(store.uploads, 1)
+    }
+
+    func testSchedulerWaitsUntilChangesStop() async throws {
+        let store = InMemoryRemoteStore()
+        await mac.service.activate(store)
+        await mac.service.sync()
+        let scheduler = SyncScheduler(repository: mac.repository, sync: mac.service, changeDelay: 0.8, interval: 60)
+        await scheduler.start()
+        for word in ["run", "swim", "fly", "eat"] {
+            try await mac.add(word)
+            try await Task.sleep(nanoseconds: 300_000_000)
+        }
+        await waitUntil(timeout: 5) { store.uploads > 0 }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertEqual(store.uploads, 1)
+        await scheduler.stop()
+    }
+
+    func testSchedulerIgnoresChangesFromDropbox() async throws {
+        let store = InMemoryRemoteStore()
+        await mac.service.activate(store)
+        let scheduler = SyncScheduler(repository: mac.repository, sync: mac.service, changeDelay: 0.1, interval: 60)
+        store.file = try SyncFile.encode(SyncState(entries: [TestFixtures.entry(word: "fly")]), now: mac.clock.now())
+        await mac.service.sync()
+        let downloads = store.downloads
+        await scheduler.start()
+        store.file = try SyncFile.encode(SyncState(entries: [TestFixtures.entry(word: "eat")]), now: mac.clock.now())
+        await mac.service.sync()
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(store.downloads, downloads + 1)
+        await scheduler.stop()
+    }
+
+    func testSchedulerTimerDownloadsForeignChanges() async throws {
+        let store = InMemoryRemoteStore()
+        await mac.service.activate(store)
+        let scheduler = SyncScheduler(repository: mac.repository, sync: mac.service, changeDelay: 60, interval: 0.1)
+        await scheduler.start()
+        await waitUntil(timeout: 5) { store.downloads > 0 }
+        store.file = try SyncFile.encode(SyncState(entries: [TestFixtures.entry(word: "fly")]), now: mac.clock.now())
+        let device = mac
+        await waitUntil(timeout: 5) { await device.words() == ["fly"] }
+        await scheduler.stop()
+    }
+
+    // MARK: Запис замінено під час синхронізації
+
+    func testEditorSavesIntoEntryThatReplacedOpenedOne() async throws {
+        let opened = try await mac.add("run")
+        var foreign = TestFixtures.entry(word: "Run")
+        foreign.updatedAt = opened.updatedAt.addingTimeInterval(100)
+        try await mac.repository.mergeSynced(SyncState(entries: [foreign]))
+        var edited = opened
+        edited.word = "run fast"
+        edited.translations = ["бігти швидко"]
+        do {
+            try await mac.repository.update(edited)
+            XCTFail("expected notFound")
+        } catch {
+            XCTAssertEqual(error as? RepositoryError, .notFound(opened.id))
+        }
+        let saved = try await mac.repository.update(edited, openedFrom: opened)
+        XCTAssertEqual(saved.id, foreign.id)
+        let entries = await mac.repository.allEntries()
+        XCTAssertEqual(entries.map(\.word), ["run fast"])
+        XCTAssertEqual(entries.first?.translations, ["бігти швидко"])
+
+        try await mac.repository.delete(id: foreign.id)
+        do {
+            try await mac.repository.update(edited, openedFrom: saved)
+            XCTFail("expected notFound")
+        } catch {
+            XCTAssertEqual(error as? RepositoryError, .notFound(opened.id))
+        }
+    }
+
+    /// Запис став `ready`, поки редактор був відкритий: правка має пережити наступну синхронізацію.
+    func testEditOfEntryTranslatedMeanwhileSurvivesSync() async throws {
+        for (changesWord, replacesID) in [(true, false), (false, false), (true, true), (false, true)] {
+            let label = "word: \(changesWord), id: \(replacesID)"
+            let device = try await SyncDevice()
+            devices.append(device)
+            dropbox.removeFile()
+            try await device.login()
+            let opened = try await device.add("recieve", status: .pending)
+            device.clock.advance(by: 10)
+            var translated = opened
+            translated.status = .ready
+            translated.translations = ["отримувати"]
+            translated.transcription = "/r/"
+            if replacesID {
+                translated.id = UUID()
+                translated.updatedAt = device.clock.now()
+                try dropbox.setFile(SyncState(entries: [translated]))
+            } else {
+                try await device.repository.update(translated)
+            }
+            await device.service.sync()
+
+            device.clock.advance(by: 10)
+            var edited = opened
+            if changesWord { edited.word = "receive" } else { edited.translations = ["одержувати"] }
+            let saved = try await device.repository.update(edited, openedFrom: opened)
+            XCTAssertEqual(saved.status, .ready, label)
+            XCTAssertEqual(saved.transcription, "/r/", label)
+            await device.service.sync()
+            await device.service.sync()
+
+            let local = await device.repository.allEntries()
+            let remote = try SyncFile.parse(try XCTUnwrap(dropbox.file())).entries
+            for entries in [local, remote] {
+                XCTAssertEqual(entries.map(\.word), [changesWord ? "receive" : "recieve"], label)
+                XCTAssertEqual(entries.first?.translations, [changesWord ? "отримувати" : "одержувати"], label)
+                XCTAssertEqual(entries.first?.status, .ready, label)
+            }
+        }
+    }
+
+    func testEditorKeepsPendingStatusAndReadyTranslations() async throws {
+        let pending = try await mac.add("run", status: .pending)
+        var edited = pending
+        edited.word = "runs"
+        var saved = try await mac.repository.update(edited, openedFrom: pending)
+        XCTAssertEqual(saved.status, .pending)
+        XCTAssertEqual(saved.word, "runs")
+
+        var opened = saved
+        opened.translations = ["старий"]
+        edited = opened
+        edited.translations = []
+        var ready = saved
+        ready.status = .ready
+        ready.translations = ["бігти"]
+        try await mac.repository.update(ready)
+        saved = try await mac.repository.update(edited, openedFrom: opened)
+        XCTAssertEqual(saved.translations, ["бігти"])
+    }
+
+    func testWordSyncedDuringLookupIsReportedAsAdded() async throws {
+        let gate = Gate()
+        let lookup = StubLookupService([.failure(.offline)], gate: gate)
+        let processor = PendingQueueProcessor(
+            repository: mac.repository,
+            processor: EntryProcessor(
+                repository: mac.repository, lookup: lookup,
+                registry: LanguagePairRegistry(pairs: [.englishUkrainianSourceOnly]), dateProvider: mac.clock
+            ),
+            dateProvider: mac.clock
+        )
+        let useCase = AddWordUseCase(
+            repository: mac.repository, processor: processor, settings: mac.settings,
+            registry: LanguagePairRegistry(pairs: [.englishUkrainianSourceOnly])
+        )
+        let adding = Task { await useCase.execute(rawText: "run") }
+        await waitUntil { lookup.callCount == 1 }
+        let foreign = TestFixtures.entry(word: "run")
+        try await mac.repository.mergeSynced(SyncState(entries: [foreign]))
+        gate.open()
+        let outcome = await adding.value
+        guard case .added(let entry) = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertEqual(entry.id, foreign.id)
+    }
+
     // MARK: Помилки мережі
 
     func testOfflineKeepsWordsAndRecovers() async throws {

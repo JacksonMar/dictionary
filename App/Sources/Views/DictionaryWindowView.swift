@@ -19,6 +19,10 @@ struct DictionaryWindowView: View {
     var body: some View {
         content
             .frame(minWidth: 720, minHeight: 420)
+            // I8: відкриття вікна — тригер синхронізації.
+            .task {
+                await model.sync?.syncNow()
+            }
             .searchable(text: $model.query.searchText, placement: .toolbar, prompt: L10n.text(.dictionarySearchPrompt))
             .toolbar {
                 // M7: перемикач мови відображення EN | IT (прихований, якщо в пари немає мов відображення; U16).

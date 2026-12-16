@@ -35,7 +35,9 @@ struct ImportModeDialog: ViewModifier {
                     model.cancelImport()
                 }
             } message: {
-                Text(L10n.text(.importDialogConfirmMessage))
+                Text(L10n.text(
+                    model.sync?.isConnected == true ? .importDialogConfirmMessageSync : .importDialogConfirmMessage
+                ))
             }
             .alert(
                 model.transferMessage?.title ?? "",

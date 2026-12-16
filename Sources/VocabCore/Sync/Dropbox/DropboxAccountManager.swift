@@ -57,6 +57,8 @@ public actor DropboxAccountManager {
     /// безпечний (напр. якщо Keychain був недоступний).
     public func restore() async {
         guard client == nil, !isWorking else { return }
+        isWorking = true
+        defer { isWorking = false }
         guard let connection = settings.syncConnection, connection.isActive else {
             // Keychain переживає видалення застосунку, а налаштування — ні: токен без підключення зайвий.
             if pending == nil { try? secrets.deleteSecret(for: .dropboxRefreshToken) }
@@ -91,6 +93,7 @@ public actor DropboxAccountManager {
         registerSecret(pkce.verifier)
         let oauth = makeOAuth(appKey)
         guard let url = oauth.authorizationURL(challenge: pkce.challenge) else { throw SyncError.invalidAppKey }
+        revokeInBackground(pending?.session?.client)
         pending = PendingLogin(oauth: oauth, dictionaryName: name, pkce: pkce)
         return url
     }
@@ -131,6 +134,7 @@ public actor DropboxAccountManager {
     @discardableResult
     public func disconnect() async throws -> Bool {
         try await exclusively {
+            self.revokeInBackground(self.pending?.session?.client)
             self.pending = nil
             let client = self.client
             self.client = nil
@@ -139,17 +143,18 @@ public actor DropboxAccountManager {
                 connection.isActive = false
                 self.settings.syncConnection = connection
             }
-            do {
-                try self.secrets.deleteSecret(for: .dropboxRefreshToken)
-            } catch {
-                throw SyncError.from(error)
-            }
+            // Токен, який не вдалося видалити з Keychain, тим паче має бути відкликаний.
+            let deletion = Result { try self.secrets.deleteSecret(for: .dropboxRefreshToken) }
+            var isRevoked = false
             do {
                 try await client?.revoke()
-                return client != nil
+                isRevoked = client != nil
             } catch {
-                return false
+                // Доступ уже відкликано на сайті Dropbox.
+                isRevoked = SyncError.from(error) == .signInRequired
             }
+            if case .failure(let error) = deletion { throw SyncError.from(error) }
+            return isRevoked
         }
     }
 
@@ -170,6 +175,11 @@ public actor DropboxAccountManager {
         let backup = self.backup
         let previous = settings.syncConnection
         let isKnown = previous?.target.isSameFile(as: connection.target) ?? false
+        var inactive = previous
+        inactive?.isActive = false
+        // Стан на випадок збою між записом словника і `didConnect`. Відомий файл лишається відомим, інакше після
+        // нового входу слова, видалені тут до збою, повернулися б.
+        let interrupted = isKnown ? inactive : nil
 
         do {
             let result = try await sync.connect(
@@ -179,7 +189,7 @@ public actor DropboxAccountManager {
                 beforeSave: {
                     try backup()
                     // Новий токен ніколи не має діяти разом зі старим підключенням: то був би чужий словник.
-                    settings.syncConnection = nil
+                    settings.syncConnection = interrupted
                     do {
                         try secrets.writeSecret(session.refreshToken, for: .dropboxRefreshToken)
                     } catch {
@@ -187,24 +197,37 @@ public actor DropboxAccountManager {
                         throw error
                     }
                 },
-                didConnect: { settings.syncConnection = connection }
+                didConnect: {
+                    if !isKnown { settings.lastSyncedAt = nil }
+                    settings.syncConnection = connection
+                }
             )
             if result == .connected {
+                revokeInBackground(client)
                 client = session.client
                 pending = nil
             }
             return result
         } catch {
-            // Токен уже замінено, а словник не збережено: старе підключення більше не діє.
-            if previous != nil, settings.syncConnection == nil {
-                client = nil
-                await sync.deactivate(error: SyncError.from(error))
-            }
-            if settings.syncConnection == nil {
+            if settings.syncConnection?.isActive != true {
+                // Словник не змінено, тож він і далі відповідає попередньому файлу.
+                settings.syncConnection = inactive
                 try? secrets.deleteSecret(for: .dropboxRefreshToken)
+                // Токен уже замінено: старе підключення більше не діє.
+                if previous?.isActive == true {
+                    revokeInBackground(client)
+                    client = nil
+                    await sync.deactivate(error: SyncError.from(error))
+                }
             }
             throw error
         }
+    }
+
+    /// Токен, який більше не потрібен. Результат не впливає на дію користувача, тож вона на нього не чекає.
+    private func revokeInBackground(_ client: DropboxClient?) {
+        guard let client else { return }
+        Task { try? await client.revoke() }
     }
 
     /// Дії входу й виходу не перетинаються: подвійне натискання не витрачає одноразовий код удруге.

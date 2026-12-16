@@ -59,6 +59,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             dateProvider: dateProvider
         )
 
+        // I8: під тестами — без синхронізації.
+        let keyCacheForSync = claude.keyCache
+        let dictionaryURL = paths.dictionaryURL
+        let sync: SyncModel? = isRunningTests ? nil : SyncModel.make(
+            repository: repository,
+            settings: settings,
+            secrets: secrets,
+            transport: URLSessionTransport(session: URLSession(configuration: .ephemeral)),
+            dateProvider: dateProvider,
+            logger: RedactingLogger(
+                sink: OSLogSink(category: "sync"),
+                secretsProvider: { keyCacheForSync.secrets() }
+            ),
+            registerSecret: { keyCacheForSync.set($0) },
+            backup: { try backups.backupBeforeReplacing(dictionaryURL) }
+        )
+
         // Під тестами — заглушка без звернень до `UNUserNotificationCenter`.
         // Сповіщення логуються в окрему category `notifications` (M6, P4) з тим самим редагуванням ключа.
         let keyCache = claude.keyCache
@@ -91,7 +108,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             variantBackfill: claude.variantBackfill,
             // M9: під тестами — без запису `AppleLanguages` і без перезапуску.
             preferredLanguages: languageWriter,
-            relauncher: relauncher
+            relauncher: relauncher,
+            sync: sync
         )
 
         self.paths = paths
@@ -150,6 +168,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         Task { @MainActor in
             await loadTask.value
+            if model.isLoaded {
+                await model.sync?.start()
+            }
             await model.processPending(trigger: .startup)
         }
     }

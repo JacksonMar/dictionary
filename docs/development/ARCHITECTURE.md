@@ -53,7 +53,9 @@ Sources/VocabCore/
   Transfer/      DictionaryExporter.swift, DictionaryImporter.swift, ImportMerger.swift,
                  ImportReport.swift, ImportError.swift, DictionaryTransferService.swift, VariantMerge.swift (M7)
   Security/      SecretStore.swift (+ SecretKey, SecretStoreError), InMemorySecretStore.swift, RedactingLogger.swift
-  Settings/      SettingsStore.swift, AppAppearance.swift (M6)
+  Settings/      SettingsStore.swift, AppAppearance.swift (M6), SyncConnection.swift (I8)
+  Sync/          I8: склад і правила — SYNC_PLAN.md §5; налаштування `dropboxAppKey`, `syncDictionaryName`,
+                 `syncConnection`, `lastSyncedAt` — у SettingsStore
 Tests/VocabCoreTests/              # усі тести ядра (Linux + macOS), Fixtures/*.json як рядкові константи у коді
 App/
   Info.plist

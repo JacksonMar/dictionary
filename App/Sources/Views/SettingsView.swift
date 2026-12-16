@@ -121,6 +121,10 @@ struct SettingsView: View {
                     .font(.headline)
             }
 
+            if let sync = model.sync {
+                SyncSettingsSection(sync: sync)
+            }
+
             if model.isTransferAvailable {
                 Section {
                     HStack {

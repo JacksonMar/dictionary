@@ -195,6 +195,8 @@ final class AppModel: ObservableObject {
     private let appearanceApplier: AppearanceApplying?
     /// M7: пакетне доповнення варіантів; `nil` — доповнення недоступне (M1–M6 тести, без Claude).
     private let variantBackfill: VariantBackfillProcessor?
+    /// I8: синхронізація через Dropbox; `nil` — недоступна.
+    let sync: SyncModel?
     /// M7: останній запущений прохід доповнення (для тестів — щоб дочекатися).
     private(set) var backfillTask: Task<Void, Never>?
     /// Обробка імпортованих pending-записів, запущена після імпорту (для тестів — щоб дочекатися).
@@ -225,7 +227,8 @@ final class AppModel: ObservableObject {
         appearanceApplier: AppearanceApplying? = nil,
         variantBackfill: VariantBackfillProcessor? = nil,
         preferredLanguages: PreferredLanguagesWriting? = nil,
-        relauncher: AppRelaunching? = nil
+        relauncher: AppRelaunching? = nil,
+        sync: SyncModel? = nil
     ) {
         self.repository = repository
         self.languagePairID = languagePairID
@@ -243,6 +246,7 @@ final class AppModel: ObservableObject {
         self.variantBackfill = variantBackfill
         self.preferredLanguages = preferredLanguages
         self.relauncher = relauncher
+        self.sync = sync
         self.runningInterfaceLanguage = L10n.current
         self.interfaceLanguageSelection = resolvedSettings.interfaceLanguage
         // M7: збережений режим перевіряється для поточної пари; невідомий → мова джерела («EN»).
@@ -303,8 +307,9 @@ final class AppModel: ObservableObject {
     }
 
     /// Редагування. Повертає оновлений запис або `nil` (тоді `operationError` містить причину).
+    /// - Parameter original: запис, для якого відкрито редактор (I8: синхронізація могла замінити його `id`).
     @discardableResult
-    func update(_ entry: Entry) async -> Entry? {
+    func update(_ entry: Entry, openedFrom original: Entry? = nil) async -> Entry? {
         var cleaned = entry
         cleaned.word = TextNormalizer.clean(entry.word)
         if let message = Self.validationError(word: cleaned.word, status: cleaned.status, translations: cleaned.translations) {
@@ -312,7 +317,12 @@ final class AppModel: ObservableObject {
             return nil
         }
         do {
-            let updated = try await repository.update(cleaned)
+            let updated: Entry
+            if let original {
+                updated = try await repository.update(cleaned, openedFrom: original)
+            } else {
+                updated = try await repository.update(cleaned)
+            }
             operationError = nil
             apply(await repository.allEntries())
             return updated
@@ -695,6 +705,10 @@ final class AppModel: ObservableObject {
     /// Обробка всіх pending-записів (старт `.startup`, відновлення мережі `.network`, новий ключ `.keySaved`,
     /// модель `.modelChanged`, імпорт `.imported`). Тригер пишеться в лог (M6, P5).
     func processPending(trigger: ProcessingTrigger) async {
+        // I8: синхронізація — перед чергою й автодоповненням (SYNC_PLAN §3.1).
+        if Self.syncTriggers.contains(trigger) {
+            await sync?.syncBeforeQueue()
+        }
         guard let claude else { return }
         logQueueStarted(trigger)
         let results = await claude.queue.processAll(ignoringBackoff: true)
@@ -704,6 +718,9 @@ final class AppModel: ObservableObject {
             await runBackfill(trigger: trigger)
         }
     }
+
+    /// I8: тригери, які спершу синхронізують словник.
+    static let syncTriggers: Set<ProcessingTrigger> = [.startup, .network]
 
     /// Тригери черги, після яких у режимі мови варіанта запускається автодоповнення (не таймер, не імпорт).
     static let backfillTriggers: Set<ProcessingTrigger> = [.startup, .network, .keySaved]
@@ -820,7 +837,9 @@ final class AppModel: ObservableObject {
         isTransferring = true
         defer { isTransferring = false }
         do {
-            let report = try await transfer.importDictionary(from: url, mode: mode)
+            let report = try await transfer.importDictionary(
+                from: url, mode: mode, overridingSync: sync?.isConnected == true
+            )
             lastReport = report
             transferMessage = TransferMessage(
                 title: L10n.text(.transferImportedTitle),

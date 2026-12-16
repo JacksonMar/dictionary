@@ -80,6 +80,10 @@ public final class AddWordUseCase: Sendable {
             // D17: запис щойно підхопив паралельний `processAll`.
             return current.status == .ready ? .added(current) : .queued(current, nil)
         case .notFound:
+            // I8: поки тривав запит, те саме слово могло прийти з іншого пристрою.
+            if let synced = await repository.findDuplicate(of: entry.word, languagePair: entry.languagePair) {
+                return synced.status == .ready ? .added(synced) : .queued(synced, nil)
+            }
             return .storageError(RepositoryError.notFound(entry.id).userMessage)
         case .duplicate(let existing, _):
             // M7 (D27): дубль виявлено після відповіді (напр. італійське виділення = наявний запис).
