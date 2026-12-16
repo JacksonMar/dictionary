@@ -1,16 +1,19 @@
 # Генерує App/Resources/Assets.xcassets/AppIcon.appiconset (потрібен Pillow):
 #   python3 scripts/make_icon.py App/Resources/Assets.xcassets/AppIcon.appiconset /tmp/icon-preview.png
+# Іконка iPhone та iPad — один непрозорий файл 1024x1024 на весь квадрат (кути заокруглює iOS):
+#   python3 scripts/make_icon.py --ios Mobile/Resources/Assets.xcassets/AppIcon.appiconset/icon_1024.png
 import sys, os, json
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 S = 4096  # supersampled canvas (4x of 1024)
 k = S / 1024
+IOS = sys.argv[1] == "--ios"
 
 def lerp(a, b, t): return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
 # --- background squircle (macOS grid: 824pt body, 100pt margin) ---
 img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-margin, body, radius = 100 * k, 824 * k, 185 * k
+margin, body, radius = (0, S, 0) if IOS else (100 * k, 824 * k, 185 * k)
 top, bottom = (59, 130, 246), (29, 64, 175)
 grad = Image.new("RGBA", (S, S))
 gd = ImageDraw.Draw(grad)
@@ -27,7 +30,8 @@ shadow = shadow.filter(ImageFilter.GaussianBlur(18 * k))
 img.alpha_composite(shadow)
 img.paste(grad, (0, 0), mask)
 
-d = ImageDraw.Draw(img)
+# книжка малюється на окремому прозорому шарі
+background, img = img, Image.new("RGBA", (S, S), (0, 0, 0, 0))
 
 # --- open book ---
 cx = S / 2
@@ -53,7 +57,10 @@ ribbon = [(rx, by - 10 * k), (rx + 64 * k, by - 10 * k), (rx + 64 * k, by + 150 
 d.polygon(ribbon, fill=(250, 204, 21, 255))
 
 # letters
-font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+font_path = next(p for p in (
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/System/Library/Fonts/Supplemental/Verdana Bold.ttf",
+) if os.path.exists(p))
 f = ImageFont.truetype(font_path, int(230 * k))
 blue = (30, 64, 175, 255)
 def center_text(text, x_center, y_center, fill):
@@ -66,6 +73,18 @@ center_text("Я", cx + gap + bw / 2 - 10 * k, by + bh / 2 + 10 * k, (37, 99, 235
 ay = by + bh + 95 * k
 d.line([(cx - 120 * k, ay), (cx + 95 * k, ay)], fill=(255, 255, 255, 235), width=int(26 * k))
 d.polygon([(cx + 140 * k, ay), (cx + 80 * k, ay - 45 * k), (cx + 80 * k, ay + 45 * k)], fill=(255, 255, 255, 235))
+
+if IOS:
+    # більша книжка, вирівняна по центру квадрата
+    zoom, middle = 1.2, 585 * k
+    half = S / 2 / zoom
+    img = img.transform((S, S), Image.AFFINE, (1 / zoom, 0, cx - half, 0, 1 / zoom, middle - half), Image.BICUBIC)
+background.alpha_composite(img)
+img = background
+
+if IOS:
+    img.convert("RGB").resize((1024, 1024), Image.LANCZOS).save(sys.argv[2])
+    sys.exit()
 
 out_dir = sys.argv[1]
 os.makedirs(out_dir, exist_ok=True)
