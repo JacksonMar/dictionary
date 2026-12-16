@@ -31,7 +31,7 @@ final class SyncModel: ObservableObject {
     private let manager: DropboxAccountManager
     private let scheduler: SyncScheduler
     private let settings: SettingsStore
-    /// Відновлення підключення; `nil` — `start()` ще не викликано.
+    /// Відновлення підключення; `nil` — ще не почалося.
     private var starting: Task<Void, Never>?
     private var statusTask: Task<Void, Never>?
 
@@ -53,6 +53,7 @@ final class SyncModel: ObservableObject {
     /// - Parameters:
     ///   - registerSecret: додає значення до секретів, які `logger` вирізає.
     ///   - backup: копія поточного файлу словника.
+    ///   - runChange: див. `SyncScheduler.ChangeRunner`.
     static func make(
         repository: DictionaryRepository,
         settings: SettingsStore,
@@ -62,7 +63,8 @@ final class SyncModel: ObservableObject {
         logger: RedactingLogger?,
         registerSecret: @escaping @Sendable (String) -> Void,
         backup: @escaping @Sendable () throws -> Void,
-        changeDelay: TimeInterval = SyncScheduler.defaultChangeDelay
+        changeDelay: TimeInterval = SyncScheduler.defaultChangeDelay,
+        runChange: @escaping SyncScheduler.ChangeRunner = { await $0() }
     ) -> SyncModel {
         let service = SyncService(
             repository: repository, settings: settings, dateProvider: dateProvider, logger: logger
@@ -81,7 +83,9 @@ final class SyncModel: ObservableObject {
         return SyncModel(
             service: service,
             manager: manager,
-            scheduler: SyncScheduler(repository: repository, sync: service, changeDelay: changeDelay),
+            scheduler: SyncScheduler(
+                repository: repository, sync: service, changeDelay: changeDelay, runChange: runChange
+            ),
             settings: settings
         )
     }
@@ -110,10 +114,13 @@ final class SyncModel: ObservableObject {
 
     /// Після завантаження словника. Мережу не використовує: першу синхронізацію робить `syncBeforeQueue()`.
     func start() async {
-        if let starting {
-            await starting.value
-            return
-        }
+        await startRestoring().value
+    }
+
+    /// Те саме без очікування: Keychain може відповідати довго, а `syncBeforeQueue()` обмежує це очікування.
+    @discardableResult
+    func startRestoring() -> Task<Void, Never> {
+        if let starting { return starting }
         let task = Task { @MainActor [service, manager, scheduler] in
             let updates = await service.statusUpdates()
             statusTask = Task { @MainActor [weak self] in
@@ -125,14 +132,24 @@ final class SyncModel: ObservableObject {
             await scheduler.start()
         }
         starting = task
-        await task.value
+        return task
     }
 
     /// Перед чергою Claude: слово, перекладене на іншому пристрої, не потребує нового запиту.
     func syncBeforeQueue() async {
-        guard let starting else { return }
-        // Мережа могла відновитися раніше, ніж Keychain віддав токен.
-        await service.sync(waitingAtMost: Self.queueWaitLimit) { await starting.value }
+        guard let starting, isConnected else { return }
+        await service.sync(waitingAtMost: Self.queueWaitLimit) { [manager] in
+            await starting.value
+            // Keychain міг бути недоступний на старті (заблокований екран).
+            await manager.restore()
+        }
+    }
+
+    /// Відправляє зміни, які ще чекають на паузу після редагування (iOS: застосунок згортається).
+    func syncChanges() async {
+        guard let starting, isConnected else { return }
+        await starting.value
+        await service.syncIfChanged()
     }
 
     /// «Синхронізувати зараз» і активація застосунку.

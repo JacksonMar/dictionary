@@ -65,6 +65,9 @@ targets:
       - App/Sources/Platform/KeychainSecretStore.swift
       - App/Sources/Platform/OSLogSink.swift
       - App/Sources/Platform/SpeechService.swift
+      - App/Sources/Platform/CryptoSHA256Hasher.swift
+      - App/Sources/Sync/SyncModel.swift
+      - App/Sources/Views/SyncSettingsSection.swift
       - App/Sources/Views/RenderingLanguageTexts.swift
     configFiles:
       Debug: Config/Signing.xcconfig
@@ -135,6 +138,7 @@ targets:
     # imported by a unit-test bundle).
     sources:
       - Mobile/Tests
+      - App/Tests/FakeCloud.swift
       - Extensions/Share/Sources/ShareTextExtractor.swift
       - Extensions/Share/Sources/ShareInboxWriter.swift
     configFiles:

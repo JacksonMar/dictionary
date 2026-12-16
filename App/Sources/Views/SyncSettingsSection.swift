@@ -27,7 +27,9 @@ struct SyncSettingsSection: View {
             }
         } header: {
             Text(L10n.text(.settingsSectionSync))
+                #if os(macOS)
                 .font(.headline)
+                #endif
         }
     }
 
@@ -35,21 +37,17 @@ struct SyncSettingsSection: View {
 
     @ViewBuilder
     private var disconnected: some View {
-        TextField(L10n.text(.syncAppKey), text: $sync.appKeyInput)
-            .autocorrectionDisabled()
-        TextField(L10n.text(.syncDictionaryName), text: $sync.dictionaryNameInput)
-            .autocorrectionDisabled()
+        field(.syncAppKey, text: $sync.appKeyInput)
+        field(.syncDictionaryName, text: $sync.dictionaryNameInput)
         hint(L10n.text(.syncSetupHint))
-        HStack {
+        buttonRow {
             Button(L10n.text(.syncConnect)) { connect() }
                 .disabled(sync.isWorking || trimmed(sync.appKeyInput).isEmpty)
             if let url = Self.consoleURL {
                 Link(L10n.text(.syncOpenConsole), destination: url)
             }
             progress(sync.isWorking)
-            Spacer()
         }
-        .buttonStyle(.bordered)
     }
 
     // MARK: - Вхід
@@ -57,19 +55,16 @@ struct SyncSettingsSection: View {
     @ViewBuilder
     private func codeEntry(page: URL) -> some View {
         hint(L10n.text(.syncCodeHint))
-        TextField(L10n.text(.syncCode), text: $sync.codeInput)
-            .autocorrectionDisabled()
+        field(.syncCode, text: $sync.codeInput)
             .onSubmit { confirm() }
-        HStack {
+        buttonRow {
             Button(L10n.text(.syncConfirmCode)) { confirm() }
                 .disabled(sync.isWorking || trimmed(sync.codeInput).isEmpty)
             Button(L10n.text(.syncOpenPage)) { openURL(page) }
             Button(L10n.text(.commonCancel)) { cancel() }
                 .disabled(sync.isWorking)
             progress(sync.isWorking)
-            Spacer()
         }
-        .buttonStyle(.bordered)
     }
 
     @ViewBuilder
@@ -77,14 +72,12 @@ struct SyncSettingsSection: View {
         Text(L10n.text(.syncChoiceTitle, ["local": String(localCount), "remote": String(remoteCount)]))
             .fixedSize(horizontal: false, vertical: true)
         hint(L10n.text(.syncChoiceHint))
-        HStack {
+        buttonRow {
             Button(L10n.text(.syncChoiceMerge)) { choose(.merge) }
             Button(L10n.text(.syncChoiceTakeRemote)) { choose(.takeRemote) }
             Button(L10n.text(.commonCancel)) { cancel() }
             progress(sync.isWorking)
-            Spacer()
         }
-        .buttonStyle(.bordered)
         .disabled(sync.isWorking)
     }
 
@@ -103,7 +96,7 @@ struct SyncSettingsSection: View {
         if let error = sync.status.lastError, sync.message == nil {
             errorText(error.userMessage)
         }
-        HStack {
+        buttonRow {
             if sync.needsSignIn {
                 Button(L10n.text(.syncSignInAgain)) { connect() }
             } else {
@@ -116,9 +109,7 @@ struct SyncSettingsSection: View {
                 Task { @MainActor in await sync.disconnect() }
             }
             progress(sync.isWorking || sync.isSyncing)
-            Spacer()
         }
-        .buttonStyle(.bordered)
         .disabled(sync.isWorking)
     }
 
@@ -150,6 +141,37 @@ struct SyncSettingsSection: View {
     }
 
     // MARK: - Елементи
+
+    /// На iOS `TextField` показує назву лише в порожньому полі, тому вона стоїть поруч.
+    @ViewBuilder
+    private func field(_ title: L10nKey, text: Binding<String>) -> some View {
+        #if os(iOS)
+        LabeledContent(L10n.text(title)) {
+            TextField(L10n.text(title), text: text)
+                .multilineTextAlignment(.trailing)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+        }
+        #else
+        TextField(L10n.text(title), text: text)
+            .autocorrectionDisabled()
+        #endif
+    }
+
+    /// Кнопки в рядок, а якщо не вміщуються (iPhone) — у стовпчик.
+    private func buttonRow<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        let buttons = content()
+        return ViewThatFits(in: .horizontal) {
+            HStack {
+                buttons
+                Spacer(minLength: 0)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                buttons
+            }
+        }
+        .buttonStyle(.bordered)
+    }
 
     private func hint(_ text: String) -> some View {
         Text(text)

@@ -4,8 +4,8 @@ import VocabCore
 /// Точка входу iOS-застосунку (IOS_PLAN §2, §4). Композиція — `AppContainer.shared`; мова інтерфейсу — з налаштувань
 /// на старті й миттєво після зміни (DI14: `L10n.setCurrent` у моделі + `.id(interfaceLanguage)` на корені, тож усе
 /// дерево перебудовується з новими текстами; відкритий аркуш Налаштувань відновлюється з `Router`).
-/// `scenePhase == .active` (зокрема перший запуск) → `MobileAppModel.becameActive()`: завантаження → інжест inbox
-/// «Поділитися» (I3) → `processAll(.foreground)` → автодоповнення в режимі IT. I7: спостереження — на кореневому
+/// `scenePhase == .active` (зокрема перший запуск) → `MobileAppModel.becameActive()`: завантаження →
+/// синхронізація (I8) → інжест inbox «Поділитися» (I3) → `processAll(.foreground)` → автодоповнення в режимі IT. I7: спостереження — на кореневому
 /// view (`SceneActivationModifier`), а не на `Scene`: `Scene.onChange(of:initial:_:)` — лише iOS 17, а в `Scene`
 /// немає `onAppear` для емуляції `initial` на iOS 16.
 /// Явний `@MainActor`: `init()` звертається до `AppContainer.shared` і створює `@MainActor`-моделі синхронно
@@ -41,8 +41,8 @@ struct VocabMobileApp: App {
 }
 
 /// `scenePhase` сцени → `becameActive()` при кожному переході в `.active` і один раз при першій появі, якщо сцена
-/// вже активна (`initial: true`; на iOS 16 — через `onChangeCompat`). `scenePhase` у view — фаза його сцени (на
-/// iPhone сцена одна, тож це та сама фаза, що й на рівні `App`).
+/// вже активна (`initial: true`; на iOS 16 — через `onChangeCompat`). `.background` → `movedToBackground()` (I8).
+/// `scenePhase` у view — фаза його сцени (на iPhone сцена одна, тож це та сама фаза, що й на рівні `App`).
 @MainActor
 private struct SceneActivationModifier: ViewModifier {
     let model: MobileAppModel
@@ -50,8 +50,13 @@ private struct SceneActivationModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content.onChangeCompat(of: scenePhase, initial: true) { (newPhase: ScenePhase) in
-            guard newPhase == .active else { return }
             let model = self.model
+            if newPhase == .background {
+                Task<Void, Never> { @MainActor in
+                    await model.movedToBackground()
+                }
+            }
+            guard newPhase == .active else { return }
             Task<Void, Never> { @MainActor in
                 await model.becameActive()
             }

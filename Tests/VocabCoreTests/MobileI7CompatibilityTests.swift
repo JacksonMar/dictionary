@@ -394,6 +394,8 @@ final class MobileI7CompatibilityTests: XCTestCase {
         XCTAssertNotNil(modifier.range(of: #"guard\s+newPhase\s*==\s*\.active\s+else\s*\{\s*return\s*\}"#,
                                        options: .regularExpression))
         XCTAssertEqual(modifier.components(separatedBy: "becameActive()").count - 1, 1)
+        // I8: зміни відправляються, коли застосунок згортається.
+        XCTAssertTrue(block(after: "if newPhase == .background", in: modifier).contains("movedToBackground()"))
     }
 
     func testMicrophonePermissionFallbackResumesOnceAndStatusMappingMatches() throws {

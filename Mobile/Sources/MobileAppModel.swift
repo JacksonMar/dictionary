@@ -162,14 +162,34 @@ final class MobileAppModel: ObservableObject {
         }
     }
 
-    /// `scenePhase == .active` (IOS_PLAN §4): `ensureLoaded()` → `ingest()` inbox → `processAll(.foreground)` →
+    /// `scenePhase == .active` (IOS_PLAN §4): `ensureLoaded()` → синхронізація (I8: слово, яке вже перекладено на
+    /// іншому пристрої, не потребує запиту) → `ingest()` inbox → `processAll(.foreground)` →
     /// автодоповнення, якщо режим мови варіанта. Повторні активації не дублюють запити: інжест single-flight, черга
     /// й доповнення самі відкидають паралельний прохід (`isRunning`), записи в обробці не беруться вдруге.
     func becameActive() async {
         await start()
         guard isLoaded else { return }
+        if let sync, sync.isConnected {
+            await container.backgroundTasks.run(named: "VocabSync") {
+                await sync.syncBeforeQueue()
+            }
+            await refreshEntries()
+        }
         await ingestInbox()
         await processPending(trigger: .foreground)
+    }
+
+    /// `scenePhase == .background` (I8): зміни відправляються одразу, без паузи після редагування.
+    func movedToBackground() async {
+        guard let sync, sync.isConnected else { return }
+        await container.backgroundTasks.run(named: "VocabSyncBackground") {
+            await sync.syncChanges()
+        }
+    }
+
+    /// I8: розділ Налаштувань «Синхронізація (Dropbox)»; `nil` — вимкнена.
+    var sync: SyncModel? {
+        container.sync
     }
 
     // MARK: - Inbox «Поділитися» (I3)
@@ -363,8 +383,9 @@ final class MobileAppModel: ObservableObject {
 
     /// Редагування основних полів. Варіанти (`variants`) і `sourceLanguage` зберігаються: `update(_:)` їх не
     /// перезаписує (§6). Повертає оновлений запис або `nil` (тоді `operationError` містить причину).
+    /// - Parameter original: стан запису, з яким відкрито редактор: запис міг змінитися після цього (I8).
     @discardableResult
-    func update(_ entry: Entry) async -> Entry? {
+    func update(_ entry: Entry, openedFrom original: Entry? = nil) async -> Entry? {
         var cleaned = entry
         cleaned.word = TextNormalizer.clean(entry.word)
         if let message = Self.validationError(word: cleaned.word, status: cleaned.status, translations: cleaned.translations) {
@@ -372,7 +393,12 @@ final class MobileAppModel: ObservableObject {
             return nil
         }
         do {
-            let updated = try await container.repository.update(cleaned)
+            let updated: Entry
+            if let original {
+                updated = try await container.repository.update(cleaned, openedFrom: original)
+            } else {
+                updated = try await container.repository.update(cleaned)
+            }
             operationError = nil
             await refreshEntries()
             return updated
@@ -812,9 +838,12 @@ final class MobileAppModel: ObservableObject {
         isTransferring = true
         defer { isTransferring = false }
         let transfer = container.transfer
+        let overridingSync = sync?.isConnected == true
         let outcome: Result<ImportReport, Error> = await container.backgroundTasks.run(named: "VocabImport") {
             do {
-                return .success(try await transfer.importDictionary(from: url, mode: mode))
+                return .success(
+                    try await transfer.importDictionary(from: url, mode: mode, overridingSync: overridingSync)
+                )
             } catch {
                 return .failure(error)
             }

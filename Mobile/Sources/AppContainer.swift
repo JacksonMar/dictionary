@@ -71,6 +71,8 @@ final class AppContainer {
     let transfer: DictionaryTransferService
     /// I5: копіювання вибраного у Files файлу (security-scoped) у тимчасовий каталог перед імпортом.
     let importStager: ImportFileStager
+    /// I8: синхронізація через Dropbox; `nil` — вимкнена (тести без `syncTransport`).
+    let sync: SyncModel?
 
     private var loadTask: Task<DictionaryLoadOutcome, Never>?
     /// Результат завершеного завантаження; `nil` — ще не завантажено (або завантаження триває).
@@ -97,7 +99,10 @@ final class AppContainer {
         inboxDirectory: URL? = nil,
         securityScopedAccess: SecurityScopedAccessing = URLSecurityScopedAccess(),
         importCoordinator: FileReadCoordinating = PassthroughFileReadCoordinator(),
-        importStagingDirectory: URL? = nil
+        importStagingDirectory: URL? = nil,
+        syncTransport: HTTPTransport? = nil,
+        syncLogSink: LogSink = PrintLogSink(),
+        syncChangeDelay: TimeInterval = SyncScheduler.defaultChangeDelay
     ) {
         self.paths = paths
         self.settings = settings
@@ -175,7 +180,26 @@ final class AppContainer {
             dateProvider: dateProvider,
             logger: logger
         )
-        self.backgroundTasks = backgroundTasks ?? NoopBackgroundTaskRunner()
+        let resolvedBackgroundTasks = backgroundTasks ?? NoopBackgroundTaskRunner()
+        self.backgroundTasks = resolvedBackgroundTasks
+        let dictionaryURL = paths.dictionaryURL
+        self.sync = syncTransport.map { transport in
+            SyncModel.make(
+                repository: repository,
+                settings: settings,
+                secrets: secrets,
+                transport: transport,
+                dateProvider: dateProvider,
+                logger: RedactingLogger(sink: syncLogSink, secretsProvider: { keyCache.secrets() }),
+                registerSecret: { keyCache.set($0) },
+                backup: { try backups.backupBeforeReplacing(dictionaryURL) },
+                changeDelay: syncChangeDelay,
+                // Зміну, зроблену перед згортанням, треба встигнути відправити (DI18).
+                runChange: { work in
+                    await resolvedBackgroundTasks.run(named: "VocabSyncChange") { await work() }
+                }
+            )
+        }
         self.speech = speech
         self.speechRecognizer = speechRecognizer
         self.audioSession = audioSession
@@ -238,7 +262,9 @@ final class AppContainer {
             audioSession: LivePlatform.makeAudioSessionController(),
             voiceLanguageStore: UserDefaultsVoiceLanguageStore(defaults: .standard),
             inboxDirectory: InboxLocation.live(),
-            importCoordinator: ImportFileStager.liveCoordinator()
+            importCoordinator: ImportFileStager.liveCoordinator(),
+            syncTransport: URLSessionTransport(session: URLSession(configuration: .ephemeral)),
+            syncLogSink: LivePlatform.makeLogSink(category: "sync")
         )
     }
 
@@ -270,6 +296,8 @@ final class AppContainer {
         let task = Task<DictionaryLoadOutcome, Never> { @MainActor [weak self] in
             let outcome = await Self.load(repository)
             self?.loadOutcome = outcome
+            // I8: і для слова, доданого через Siri без відкриття застосунку.
+            if self?.isLoaded == true { self?.sync?.startRestoring() }
             return outcome
         }
         loadTask = task

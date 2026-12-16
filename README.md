@@ -26,6 +26,7 @@ lets you browse, search, edit and listen to your words.
 | Dictionary window | Table view with search (word, lemma, translations; case- and diacritic-insensitive), sorting (newest, oldest, alphabetical) and pagination (20/25/30 per page). |
 | Offline-friendly | Words added without a network or an API key wait in a pending queue and are processed automatically later; transient errors are retried, failed entries can be retried manually. |
 | Export and import | Export to JSON; import with **Merge** or **Replace** (the current dictionary is backed up first). |
+| Sync | Optional sync between Macs, iPhones and iPads [via your own Dropbox](#sync-via-dropbox), deletions included. |
 | macOS integration | Menu bar app (no Dock icon), launch at login, text-to-speech for words and examples, light/dark/system theme. |
 | Interface language | English or Ukrainian. |
 
@@ -107,7 +108,8 @@ in the Keychain are never touched.
 | Dictionary | `~/Library/Application Support/VocabApp/dictionary.json` (JSON, `schemaVersion: 1`) |
 | Backups | `~/Library/Application Support/VocabApp/Backups/` (the 10 most recent copies are kept) |
 | API key | Only in the macOS Keychain (service `com.vocabapp.VocabApp`, account `anthropic-api-key`). Never written to code, logs, `UserDefaults`, the dictionary file or exports. |
-| Network | Only the selected word or phrase (with the prompt) is sent to the Anthropic API. Nothing else leaves your Mac. |
+| Dropbox access | Only if you connect sync: the refresh token is stored only in the Keychain. |
+| Network | The selected word or phrase (with the prompt) is sent to the Anthropic API. If you connect sync, the dictionary is sent to your Dropbox. Nothing else leaves your Mac. |
 
 ## Moving to another Mac
 
@@ -123,7 +125,48 @@ in the Keychain are never touched.
 An invalid file never changes the dictionary. The API key is **not** exported — enter it again in Settings on the
 new Mac; pending words are then processed automatically.
 
+## Sync via Dropbox
+
+Sync is optional. It keeps one dictionary on all your Macs, iPhones and iPads, deletions included. Each user creates
+their own free Dropbox app; VocabApp has no server.
+
+**Before you start:** install the current VocabApp version on **all** devices. An older version erases the deletion
+marks, and deleted words come back.
+
+### Create the Dropbox app (once)
+
+1. Open the [Dropbox App Console](https://www.dropbox.com/developers/apps) and choose **Create app**.
+2. Choose **Scoped access**, then **App folder**. Enter any unique name and create the app.
+3. On the **Permissions** tab enable `account_info.read`, `files.content.read` and `files.content.write`. Choose
+   **Submit**.
+4. On the **Settings** tab copy the **App key**. Do not copy the App secret: VocabApp does not need it.
+
+If you change the permissions later, connect each device again.
+
+### Connect a device
+
+Do these steps on each device, with the same App key and the same dictionary name.
+
+1. Open Settings → **Sync (Dropbox)**. Paste the **App key** and choose **Connect**.
+2. Allow access on the Dropbox page. Dropbox shows a code.
+3. Copy the code, return to VocabApp, paste it and choose **Confirm**.
+4. If both dictionaries already have words, choose **Merge** or **Take from Dropbox**. VocabApp first saves the current
+   dictionary to Backups.
+
+### How it works
+
+| Topic | Behavior |
+|-------|----------|
+| When | At launch, about 3 seconds after a change, every 10 minutes while the app is running, and with **Sync now**. The Mac also syncs when you open the dictionary window or the network returns; the iPhone and iPad when you open or leave the app. |
+| Conflicts | If the same word changes on two devices before they sync, the later change wins. Keep the automatic date and time on. |
+| Pending words | Only translated words are sent. A word that is already translated on another device needs no new Claude request. |
+| Import with **Replace…** | The replacement applies to all connected devices. |
+| File | `Apps/<your app name>/<dictionary name>.json` in your Dropbox (by default `dictionary.json`). Dropbox keeps its previous versions. |
+| Disconnect | Words stay on the device and in Dropbox. Disconnect before you delete the app. |
+
 ## Uninstall
+
+If you use Dropbox sync, first choose Settings → **Sync (Dropbox)** → **Disconnect**. This revokes the access of this Mac.
 
 ```sh
 osascript -e 'quit app "VocabApp"' 2>/dev/null
@@ -132,6 +175,8 @@ rm -rf /Applications/VocabApp.app
 rm -rf ~/Library/Application\ Support/VocabApp
 # Optional: delete the API key from the Keychain
 security delete-generic-password -s com.vocabapp.VocabApp -a anthropic-api-key
+# Optional: delete the Dropbox token if you did not disconnect
+security delete-generic-password -s com.vocabapp.VocabApp -a dropbox-refresh-token
 ```
 
 If launch at login was enabled, turn it off in Settings before uninstalling, or remove VocabApp in
@@ -204,12 +249,14 @@ the dictionary first (see below).
 
 Token use is the same as on the Mac: one request per new word, none for a duplicate.
 
-### Sync with the Mac
+### Sync and file transfer
 
-There is no automatic sync — you move the file manually (`dictionary.json`, the same format on both devices).
+For automatic sync with the Mac, use [Dropbox](#sync-via-dropbox). iOS does not sync while the app is closed.
+
+Without Dropbox, move the file manually (`dictionary.json`, the same format on both devices).
 
 - **Mac → iPhone:** on the Mac, Settings → **Export…**; send the file via AirDrop (it goes to Files → Downloads) or
-  put it in iCloud Drive. On the iPhone: ⚙︎ Settings → **Sync with Mac** → **Import from Files…** → choose the file →
+  put it in iCloud Drive. On the iPhone: ⚙︎ Settings → **Transfer as a file** → **Import from Files…** → choose the file →
   **Merge** or **Replace…**.
 - **iPhone → Mac:** ⚙︎ Settings → **Export to Files…** saves the file in Files. To send it via **AirDrop**, save it to
   Files first, then open it in Files and tap **Share** → AirDrop. On the Mac: Settings → **Import…**.
@@ -219,7 +266,7 @@ There is no automatic sync — you move the file manually (`dictionary.json`, th
 | **Merge** (default) | New entries are added; if a word exists on both devices, the more recently changed entry wins. Italian versions are combined. |
 | **Replace…** | After confirmation the dictionary is replaced by the file; the current one is first saved to Backups. |
 
-**Deletions are not synced:** a word deleted on one device comes back after a Merge from the other. To remove words
+**A file does not transfer deletions:** a word deleted on one device comes back after a Merge from the other. To remove words
 everywhere, delete them on one device and use **Replace…** on the other. Pending words in an imported file are
 translated after the import (one request per word). An invalid file never changes the dictionary.
 

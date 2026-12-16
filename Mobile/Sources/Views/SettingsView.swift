@@ -3,7 +3,7 @@ import VocabCore
 
 /// Налаштування (IOS_PLAN §5, `Form`): API-ключ (`SecureField`, зберегти/видалити, статус; лише Keychain, DI8),
 /// модель (+ скидання), мова голосу за замовчуванням (I2b, `voiceLanguage`), мова інтерфейсу (миттєво, DI14), дані
-/// (шлях і кількість резервних копій), синхронізація з Mac (I5: експорт `fileExporter` у Files — AirDrop звідти через
+/// (шлях і кількість резервних копій), синхронізація через Dropbox (I8), перенесення файлом (I5: експорт `fileExporter` у Files — AirDrop звідти через
 /// «Поділитися»; імпорт `fileImporter` → «Об'єднати»/«Замінити», `ImportModeDialog`). Теми немає (DI19).
 @MainActor
 struct SettingsView: View {
@@ -20,6 +20,9 @@ struct SettingsView: View {
                 modelSection
                 voiceSection
                 languageSection
+                if let sync = model.sync {
+                    SyncSettingsSection(sync: sync)
+                }
                 transferSection
                 dataSection
             }

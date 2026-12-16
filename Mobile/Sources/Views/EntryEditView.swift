@@ -142,9 +142,10 @@ struct EntryEditView: View {
                 let draft = form.makeDraft(languagePair: model.languagePairID)
                 succeeded = await model.addManual(draft) != nil
             case .edit(let original):
-                // Свіжий стан запису (міг змінитися, напр. оновився варіант), поверх нього — поля форми.
-                let base = model.entry(id: original.id) ?? original
-                succeeded = await model.update(form.applied(to: base)) != nil
+                // Запис міг змінитися, поки форма була відкрита: зберігаються лише поля, які змінив користувач.
+                // Форма нормалізує поля, тож порівнювати треба з її початковим станом.
+                let opened = EntryForm(entry: original).applied(to: original)
+                succeeded = await model.update(form.applied(to: original), openedFrom: opened) != nil
             }
             isSaving = false
             if succeeded {

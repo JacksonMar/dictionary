@@ -169,7 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             await loadTask.value
             if model.isLoaded {
-                await model.sync?.start()
+                model.sync?.startRestoring()
             }
             await model.processPending(trigger: .startup)
         }
