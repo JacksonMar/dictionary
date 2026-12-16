@@ -6,3 +6,8 @@ xcuserdata/
 .swiftpm/
 .DS_Store
 Config/Local.xcconfig
+# Особисті файли: експорт словника, знімки екрана, налаштування IDE, збірки для пристроїв
+/dictionary.json
+/Screenshot*.png
+.idea/
+*.ipa

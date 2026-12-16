@@ -13,6 +13,10 @@ on:
       - '.claude/**'
   workflow_dispatch:
 
+# Токен GitHub — лише для читання коду.
+permissions:
+  contents: read
+
 # Скасовувати попередній прогін на тій самій гілці — економія macOS-хвилин.
 concurrency:
   group: ci-${{ github.ref }}

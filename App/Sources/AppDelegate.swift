@@ -53,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             repository: repository,
             secrets: secrets,
             settings: settings,
-            transport: URLSessionTransport(session: URLSession(configuration: .ephemeral)),
+            transport: URLSessionTransport.secure(),
             logSink: OSLogSink(category: "claude"),
             registry: .shared,
             dateProvider: dateProvider
@@ -66,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             repository: repository,
             settings: settings,
             secrets: secrets,
-            transport: URLSessionTransport(session: URLSession(configuration: .ephemeral)),
+            transport: URLSessionTransport.secure(),
             dateProvider: dateProvider,
             logger: RedactingLogger(
                 sink: OSLogSink(category: "sync"),

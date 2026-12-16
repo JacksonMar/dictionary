@@ -18,6 +18,13 @@ public struct URLSessionTransport: HTTPTransport, @unchecked Sendable {
         self.session = session
     }
 
+    /// Транспорт застосунків: без кешу й cookies на диску та без переходів за HTTP-переадресацією.
+    public static func secure() -> URLSessionTransport {
+        URLSessionTransport(session: URLSession(
+            configuration: .ephemeral, delegate: RedirectBlocker(), delegateQueue: nil
+        ))
+    }
+
     public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         try await withCheckedThrowingContinuation { continuation in
             let task = session.dataTask(with: request) { data, response, error in
@@ -33,5 +40,19 @@ public struct URLSessionTransport: HTTPTransport, @unchecked Sendable {
             }
             task.resume()
         }
+    }
+}
+
+/// Anthropic і Dropbox не використовують переадресацію, а `URLSession` передав би на нову адресу заголовок
+/// `x-api-key` і тіло з токеном. Тому відповідь 3xx повертається як є.
+final class RedirectBlocker: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
     }
 }

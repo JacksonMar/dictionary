@@ -146,7 +146,7 @@ final class AppContainer {
         let keyCache = APIKeyCache()
         let logger = RedactingLogger(sink: logSink, secretsProvider: { keyCache.secrets() })
         let resolvedTransport: HTTPTransport = transport
-            ?? URLSessionTransport(session: URLSession(configuration: .ephemeral))
+            ?? URLSessionTransport.secure()
         let lookup = ClaudeLookupService(
             transport: resolvedTransport,
             secrets: secrets,
@@ -263,7 +263,7 @@ final class AppContainer {
             voiceLanguageStore: UserDefaultsVoiceLanguageStore(defaults: .standard),
             inboxDirectory: InboxLocation.live(),
             importCoordinator: ImportFileStager.liveCoordinator(),
-            syncTransport: URLSessionTransport(session: URLSession(configuration: .ephemeral)),
+            syncTransport: URLSessionTransport.secure(),
             syncLogSink: LivePlatform.makeLogSink(category: "sync")
         )
     }

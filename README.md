@@ -8,6 +8,9 @@
 
 A macOS menu bar app (with an [iPhone companion](#iphone)) that builds your personal English–Ukrainian (and Italian) vocabulary from any app in two clicks.
 
+**Start here:** [Install on a Mac](#installation) · [Set up](#first-launch-and-setup) · [iPhone and iPad](#iphone) ·
+[Sync via Dropbox](#sync-via-dropbox) · [Privacy](#data-and-privacy) · [AI agents and scripts](AGENTS.md)
+
 ## Overview
 
 Select a word or phrase anywhere on your Mac — Safari, Chrome, Notes, TextEdit, a PDF — right-click and choose
@@ -110,6 +113,19 @@ in the Keychain are never touched.
 | API key | Only in the macOS Keychain (service `com.vocabapp.VocabApp`, account `anthropic-api-key`). Never written to code, logs, `UserDefaults`, the dictionary file or exports. |
 | Dropbox access | Only if you connect sync: the refresh token is stored only in the Keychain. |
 | Network | The selected word or phrase (with the prompt) is sent to the Anthropic API. If you connect sync, the dictionary is sent to your Dropbox. Nothing else leaves your Mac. |
+
+Keep your Anthropic API key, the Dropbox login code and your `dictionary.json` private. Do not put them in a public
+issue. The app has no analytics, no advertising and no third-party libraries. The dictionary file, the backups and the
+Dropbox file are not encrypted by the app.
+
+## For AI agents and scripts
+
+VocabApp has no command-line tool and no HTTP API. An agent can read the dictionary file, prepare an import file or
+use the Shortcuts action on iPhone. The file format, the safe rules and the developer commands are in
+[AGENTS.md](AGENTS.md).
+
+Example request for your AI assistant: “Read AGENTS.md in this repository. Create a VocabApp import file with these
+words: …”. Then import the file: Settings → **Import…** → **Merge**.
 
 ## Moving to another Mac
 
@@ -233,8 +249,28 @@ The comments in `Config/Local.example.xcconfig` describe the same steps.
    **Trust**, then start VocabApp.
 4. In VocabApp → ⚙︎ Settings enter your Anthropic API key.
 
+#### iPhone with iOS 16 and Xcode 27
+
+Xcode 27 does not show an iPhone with iOS 16 (checked on an iPhone 8 Plus, iOS 16.7) in its device list, so **Run** is
+not available. Build an `.ipa` file and install it with a sideloading tool, for example
+[Sideloadly](https://sideloadly.io):
+
+```sh
+xcodebuild -project VocabApp.xcodeproj -scheme VocabMobile -configuration Release \
+  -destination 'generic/platform=iOS' -derivedDataPath build/ios build
+rm -rf build/ipa && mkdir -p build/ipa/Payload
+cp -R build/ios/Build/Products/Release-iphoneos/VocabMobile.app build/ipa/Payload/
+(cd build/ipa && zip -qry ../VocabMobile.ipa Payload)
+```
+
+Connect the iPhone, open `build/VocabMobile.ipa` in the tool and sign it with your Apple ID.
+
+- A sideloading tool is third-party software and needs your Apple ID. Use one only if you trust it.
+- For an update, use the same Apple ID and do not delete the old app. Then your words stay.
+- **Share** may not work in an app that is installed this way.
+
 **Every 7 days** (free Apple ID) the app stops launching until it is signed again: connect the iPhone and press **Run**
-in Xcode again. Your dictionary is kept as long as you do not delete the app. Before deleting or reinstalling, export
+in Xcode again (or repeat the sideload). Your dictionary is kept as long as you do not delete the app. Before deleting or reinstalling, export
 the dictionary first (see below).
 
 ### Features on the iPhone
@@ -274,7 +310,8 @@ translated after the import (one request per word). An invalid file never change
 
 The API key is stored only in the iPhone Keychain of VocabApp — it is not exported and not shared with the Mac; enter
 it on each device. The dictionary and backups are in the app container (`Library/Application Support/VocabApp`; the
-exact path is shown in ⚙︎ Settings) and are deleted together with the app.
+exact path is shown in ⚙︎ Settings) and are deleted together with the app. For voice input, Apple may process the audio
+on its servers if the iPhone has no offline speech model for the language.
 
 ### iPhone troubleshooting
 
@@ -299,6 +336,7 @@ App/Tests/             App tests (macOS only)
 Mobile/                iPhone app (SwiftUI, iOS 16+): voice input, App Intents, transfer; Mobile/Tests — iOS tests
 Extensions/            iPhone Share extension and widget
 Config/                Signing settings (Local.example.xcconfig → your gitignored Local.xcconfig)
+AGENTS.md              Guide for AI agents: data format, commands, rules
 docs/development/      Architecture, requirements, progress and manual test checklists
 ```
 

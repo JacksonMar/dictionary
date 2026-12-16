@@ -42,7 +42,8 @@ final class NotificationService: NSObject, UserNotifier, UNUserNotificationCente
     func post(_ content: NotificationContent) async {
         guard await isAuthorized() else {
             // Результат усе одно видно в меню (`AppModel.lastServiceMessage`).
-            logger?.info("Notification not shown (not authorized): \(content.title)")
+            // Без заголовка: у ньому може бути слово користувача.
+            logger?.info("Notification not shown (not authorized)")
             return
         }
         let notification = UNMutableNotificationContent()
