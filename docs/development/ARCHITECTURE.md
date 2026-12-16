@@ -603,6 +603,7 @@ public protocol SecretStore: Sendable {
   func deleteSecret(for key: SecretKey) throws
 }
 public enum SecretKey: String, Sendable { case anthropicAPIKey = "anthropic-api-key" }
+// I8: + case dropboxRefreshToken = "dropbox-refresh-token" (SYNC_PLAN DS4)
 public enum SecretStoreError: Error, Equatable { case keychain(status: Int32), encoding }   // Int32 = OSStatus; без значення секрету
 public final class InMemorySecretStore: SecretStore, @unchecked Sendable { /* NSLock */ }
 

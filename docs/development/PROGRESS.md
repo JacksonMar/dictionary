@@ -253,3 +253,16 @@ _(вердикти Judge — нижче по етапах)_
   `SYNC_PLAN.md` §7.
 - ⏳ Mac: тести застосунків (`xcodebuild test`, macOS і симулятор) не запускались — Xcode 27.3 потребує
   `xcodebuild -runFirstLaunch` з паролем адміністратора. Вихідний код обох застосунків проходить перевірку типів.
+
+#### I8b — ядро: Dropbox і `SyncService` (2026-12-16)
+- Додано: `SyncService` (цикл, single-flight, стан, перше підключення), `SyncFile` (строгий розбір), `SyncError`,
+  `RemoteDictionaryStore`, `Dropbox/` (OAuth PKCE, токени, клієнт, `DropboxAccountManager`), `SyncConnection`,
+  налаштування синхронізації, `DictionaryRepository.connectSynced`, тексти помилок EN/UK.
+- Тестова SHA-256 (`TestSHA256`) — лише в тестах; у застосунках буде CryptoKit (I8c).
+- Перевірка тестів навмисними помилками: 24 з 25 виявлено (3 — після додавання
+  `testFileDeletedBeforeUploadIsCreatedAgain` і `testSaveFailureDuringSwitchStopsOldConnection`). Не виявлено:
+  порівняння прочитаного назад файлу в `uploadIfNeeded` — додатковий захист, бо `SyncMerger` уже нормалізує записи.
+- Справжній Dropbox не перевірявся: лише `MockURLProtocol`. Перша перевірка з акаунтом — I8c.
+- Ітерація 1: Judge **PASS** (macOS і Linux 707/0, перевірка типів обох застосунків). Дрібні зауваження M1–M7 (повернення
+  видаленого слова після збою повторного підключення, токен без відкликання після помилки Keychain, прогалини в
+  тестах) — виправити на початку I8c.

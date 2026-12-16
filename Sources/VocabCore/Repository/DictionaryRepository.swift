@@ -13,6 +13,16 @@ public struct VariantUpdate: Equatable, Sendable {
     }
 }
 
+/// Перше об'єднання зі спільним файлом (`DictionaryRepository.connectSynced`, I8b).
+enum FirstMergeMode {
+    /// Той самий спільний файл, що й минулого разу: звичайний merge з локальними позначками видалення.
+    case resume
+    /// Новий для пристрою файл: слова обох словників лишаються.
+    case merge
+    /// Новий для пристрою файл: локальний словник замінюється.
+    case replace
+}
+
 /// Єдине джерело істини для записів словника. Кожна мутація: змінити копію → `store.save` →
 /// лише після успіху замінити стан і розіслати знімок підписникам.
 public actor DictionaryRepository {
@@ -276,6 +286,37 @@ public actor DictionaryRepository {
             try commit(merged.entries, deletions: merged.deletions)
         }
         return merged
+    }
+
+    /// I8b: перше об'єднання. Для нового файлу (`.merge`, `.replace`) локальні позначки видалення скидаються: вони
+    /// стосуються іншого словника і не мають видаляти слова в цьому. З тієї ж причини `.merge` зберігає локальні
+    /// `ready`-слова, яких немає у файлі, навіть якщо їх накриває його позначка.
+    /// - Parameter beforeSave: виконується в тому ж виклику актора перед записом (навіть якщо змін немає); його
+    ///   помилка передається нагору, і нічого не записується.
+    func connectSynced(_ remote: SyncState, mode: FirstMergeMode, beforeSave: @Sendable () throws -> Void) throws {
+        try ensureLoaded()
+        let current = SyncState(entries: entries, deletions: deletions)
+        let merged: SyncState
+        switch mode {
+        case .resume:
+            merged = SyncMerger.merge(current, remote)
+        case .merge:
+            let remoteIDs = Set(remote.entries.map(\.id))
+            let remoteWords = Set(remote.entries.map(WordIdentity.init))
+            let index = DeletionIndex(remote.deletions)
+            let now = dateProvider.now()
+            let local = entries.map { entry -> Entry in
+                guard !remoteIDs.contains(entry.id), !remoteWords.contains(WordIdentity(entry)) else { return entry }
+                return index.revived(entry, now: now)
+            }
+            merged = SyncMerger.merge(SyncState(entries: local), remote)
+        case .replace:
+            merged = SyncMerger.merge(SyncState(), remote)
+        }
+        try beforeSave()
+        if merged != current {
+            try commit(merged.entries, deletions: merged.deletions)
+        }
     }
 
     /// Потік знімків: одразу поточний стан, далі — після кожної успішної зміни.

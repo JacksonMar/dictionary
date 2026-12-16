@@ -186,9 +186,9 @@ final class SyncDeletionTests: XCTestCase {
     func testReimportOfEntryWithFractionalDateSurvivesSync() async throws {
         let date = TestDates.reference.addingTimeInterval(500.7)
         let entry = TestFixtures.entry(word: "run", date: date)
-        try await mac.repository.mergeImported([entry])
+        _ = try await mac.repository.mergeImported([entry])
         try await mac.repository.delete(id: entry.id)
-        try await mac.repository.mergeImported([entry])
+        _ = try await mac.repository.mergeImported([entry])
         try await sync()
         await assertWords(["run"])
     }

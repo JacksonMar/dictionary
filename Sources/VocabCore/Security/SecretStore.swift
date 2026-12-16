@@ -3,6 +3,8 @@ import Foundation
 /// Ідентифікатор секрету (у Keychain — `kSecAttrAccount`).
 public enum SecretKey: String, Sendable, CaseIterable {
     case anthropicAPIKey = "anthropic-api-key"
+    /// I8: єдиний токен Dropbox, який зберігається (DS4).
+    case dropboxRefreshToken = "dropbox-refresh-token"
 }
 
 /// Помилки сховища секретів. Ніколи не містять значення секрету.

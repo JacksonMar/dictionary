@@ -17,9 +17,38 @@ public protocol SettingsStore: AnyObject, Sendable {
     /// M9: мова інтерфейсу; відсутнє/невідоме значення → `AppLanguage.default` (`.en`). Застосовується після
     /// перезапуску застосунку (D36).
     var interfaceLanguage: AppLanguage { get set }
+    /// I8: App key Dropbox-застосунку користувача (публічний ідентифікатор, DS2); `nil` — не введено.
+    var dropboxAppKey: String? { get set }
+    /// I8: «Назва словника» (DS6); порожнє значення → `SettingsDefaults.syncDictionaryName`.
+    var syncDictionaryName: String { get set }
+    /// I8: поточне або останнє підключення.
+    var syncConnection: SyncConnection? { get set }
+    /// I8: час останньої успішної синхронізації.
+    var lastSyncedAt: Date? { get set }
 }
 
 extension SettingsStore {
+    /// Реалізації за замовчуванням для сторонніх сховищ (тестові дублі): синхронізацію не налаштовано.
+    public var dropboxAppKey: String? {
+        get { nil }
+        set { _ = newValue }
+    }
+
+    public var syncDictionaryName: String {
+        get { SettingsDefaults.syncDictionaryName }
+        set { _ = newValue }
+    }
+
+    public var syncConnection: SyncConnection? {
+        get { nil }
+        set { _ = newValue }
+    }
+
+    public var lastSyncedAt: Date? {
+        get { nil }
+        set { _ = newValue }
+    }
+
     /// Реалізація за замовчуванням для сторонніх сховищ (тестові дублі): англійська, запис ігнорується.
     public var interfaceLanguage: AppLanguage {
         get { .default }
@@ -37,6 +66,7 @@ extension SettingsStore {
 public enum SettingsDefaults {
     public static let model = "claude-haiku-5-5"
     public static let languagePairID = LanguagePairRegistry.defaultPairID
+    public static let syncDictionaryName = "dictionary"
 }
 
 /// `SettingsStore` поверх `UserDefaults` (потокобезпечний сам по собі).
@@ -47,6 +77,10 @@ public final class UserDefaultsSettingsStore: SettingsStore, @unchecked Sendable
     public static let pageSizeKey = "entriesPageSize"
     public static let displayLanguageKey = "displayLanguage"
     public static let interfaceLanguageKey = "interfaceLanguage"
+    public static let dropboxAppKeyKey = "dropboxAppKey"
+    public static let syncDictionaryNameKey = "syncDictionaryName"
+    public static let syncConnectionKey = "syncConnection"
+    public static let lastSyncedAtKey = "lastSyncedAt"
 
     private let defaults: UserDefaults
 
@@ -87,6 +121,44 @@ public final class UserDefaultsSettingsStore: SettingsStore, @unchecked Sendable
         set { defaults.set(newValue.rawValue, forKey: Self.interfaceLanguageKey) }
     }
 
+    public var dropboxAppKey: String? {
+        get { Self.normalized(defaults.string(forKey: Self.dropboxAppKeyKey)) }
+        set { store(Self.normalized(newValue), forKey: Self.dropboxAppKeyKey) }
+    }
+
+    public var syncDictionaryName: String {
+        get {
+            Self.normalized(defaults.string(forKey: Self.syncDictionaryNameKey)) ?? SettingsDefaults.syncDictionaryName
+        }
+        set { store(Self.normalized(newValue), forKey: Self.syncDictionaryNameKey) }
+    }
+
+    /// Одне значення JSON, щоб підключення ніколи не було збережене частково.
+    public var syncConnection: SyncConnection? {
+        get {
+            defaults.data(forKey: Self.syncConnectionKey)
+                .flatMap { try? JSONDecoder().decode(SyncConnection.self, from: $0) }
+        }
+        set {
+            if let newValue, let data = try? JSONEncoder().encode(newValue) {
+                defaults.set(data, forKey: Self.syncConnectionKey)
+            } else {
+                defaults.removeObject(forKey: Self.syncConnectionKey)
+            }
+        }
+    }
+
+    public var lastSyncedAt: Date? {
+        get { defaults.object(forKey: Self.lastSyncedAtKey) as? Date }
+        set {
+            if let newValue {
+                defaults.set(newValue, forKey: Self.lastSyncedAtKey)
+            } else {
+                defaults.removeObject(forKey: Self.lastSyncedAtKey)
+            }
+        }
+    }
+
     private func store(_ value: String?, forKey key: String) {
         if let value {
             defaults.set(value, forKey: key)
@@ -113,6 +185,10 @@ public final class InMemorySettingsStore: SettingsStore, @unchecked Sendable {
     private var storedPageSize: Int
     private var storedDisplayLanguageID: String?
     private var storedInterfaceLanguage: AppLanguage
+    private var storedDropboxAppKey: String?
+    private var storedSyncDictionaryName: String?
+    private var storedSyncConnection: SyncConnection?
+    private var storedLastSyncedAt: Date?
 
     public init(
         model: String? = nil,
@@ -205,6 +281,58 @@ public final class InMemorySettingsStore: SettingsStore, @unchecked Sendable {
             lock.lock()
             defer { lock.unlock() }
             storedInterfaceLanguage = newValue
+        }
+    }
+
+    public var dropboxAppKey: String? {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return Self.nonEmpty(storedDropboxAppKey)
+        }
+        set {
+            lock.lock()
+            defer { lock.unlock() }
+            storedDropboxAppKey = newValue
+        }
+    }
+
+    public var syncDictionaryName: String {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return Self.nonEmpty(storedSyncDictionaryName) ?? SettingsDefaults.syncDictionaryName
+        }
+        set {
+            lock.lock()
+            defer { lock.unlock() }
+            storedSyncDictionaryName = newValue
+        }
+    }
+
+    public var syncConnection: SyncConnection? {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return storedSyncConnection
+        }
+        set {
+            lock.lock()
+            defer { lock.unlock() }
+            storedSyncConnection = newValue
+        }
+    }
+
+    public var lastSyncedAt: Date? {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return storedLastSyncedAt
+        }
+        set {
+            lock.lock()
+            defer { lock.unlock() }
+            storedLastSyncedAt = newValue
         }
     }
 

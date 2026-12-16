@@ -65,6 +65,12 @@ public struct BackupManager: Sendable {
         return destination
     }
 
+    /// Копія перед заміною вмісту. Файлу ще немає → немає що копіювати.
+    public func backupBeforeReplacing(_ source: URL) throws {
+        guard fileSystem.fileExists(at: source) else { return }
+        try makeBackup(of: source, reason: .replaceImport)
+    }
+
     /// Видаляє найстаріші копії виду `reason`, лишаючи `retainCount`.
     public func pruneBackups(reason: BackupReason) throws {
         let files = try fileSystem.contentsOfDirectory(at: directory)
