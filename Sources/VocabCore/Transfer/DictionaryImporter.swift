@@ -4,10 +4,29 @@ import Foundation
 public struct ParsedImport: Equatable, Sendable {
     public var entries: [Entry]
     public var skippedReasons: [String]
+    /// I8: те, що вдалося прочитати з невалідних записів (щоб «Замінити» не вважало їх видаленими).
+    public var unreadable: [UnreadableEntry]
 
-    public init(entries: [Entry], skippedReasons: [String] = []) {
+    public init(entries: [Entry], skippedReasons: [String] = [], unreadable: [UnreadableEntry] = []) {
         self.entries = entries
         self.skippedReasons = skippedReasons
+        self.unreadable = unreadable
+    }
+}
+
+/// Невалідний запис файлу імпорту: лише поля, за якими його можна впізнати.
+public struct UnreadableEntry: Equatable, Sendable {
+    let id: UUID?
+    let identity: WordIdentity?
+
+    init(_ raw: Any) {
+        let fields = raw as? [String: Any]
+        id = (fields?["id"] as? String).flatMap(UUID.init(uuidString:))
+        if let pair = fields?["languagePair"] as? String, let word = fields?["word"] as? String {
+            identity = WordIdentity(languagePair: pair, word: word)
+        } else {
+            identity = nil
+        }
     }
 }
 
@@ -56,15 +75,17 @@ public enum DictionaryImporter {
 
         var entries: [Entry] = []
         var skipped: [String] = []
+        var unreadable: [UnreadableEntry] = []
         for (index, raw) in rawEntries.enumerated() {
             switch validateEntry(raw, registry: registry) {
             case .success(let entry):
                 entries.append(entry)
             case .failure(let problem):
+                unreadable.append(UnreadableEntry(raw))
                 skipped.append(L10n.text(.importEntryProblem, ["index": String(index + 1), "problem": problem.text]))
             }
         }
-        return ParsedImport(entries: entries, skippedReasons: skipped)
+        return ParsedImport(entries: entries, skippedReasons: skipped, unreadable: unreadable)
     }
 
     // MARK: - Private

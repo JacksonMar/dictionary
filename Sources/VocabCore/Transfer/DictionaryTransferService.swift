@@ -38,7 +38,13 @@ public final class DictionaryTransferService: Sendable {
     /// - replace: бекап поточного файлу (`BackupReason.replaceImport`, якщо файл існує), далі повна заміна
     ///   записами файлу (дублікати згортаються). Звіт: `added` = кількість записів, `updated` = 0.
     /// `skipped` у звіті включає невалідні записи файлу (D13).
-    public func importDictionary(from url: URL, mode: ImportMode) async throws -> ImportReport {
+    /// - Parameter overridingSync: I8 — `true`, якщо синхронізацію підключено: «Замінити» поширюється на інші
+    ///   пристрої (див. `DictionaryRepository.replaceAll`). Для merge не має значення.
+    public func importDictionary(
+        from url: URL,
+        mode: ImportMode,
+        overridingSync: Bool = false
+    ) async throws -> ImportReport {
         let data: Data
         do {
             data = try fileSystem.readData(at: url)
@@ -60,7 +66,11 @@ public final class DictionaryTransferService: Sendable {
                 let backups = self.backups
                 let fileSystem = self.fileSystem
                 let fileURL = store.fileURL
-                try await repository.replaceAll(collapsed.entries) {
+                try await repository.replaceAll(
+                    collapsed.entries,
+                    overridingSync: overridingSync,
+                    unreadable: parsed.unreadable
+                ) {
                     guard fileSystem.fileExists(at: fileURL) else { return }
                     do {
                         try backups.makeBackup(of: fileURL, reason: .replaceImport)

@@ -444,6 +444,22 @@ final class VariantBackfillProcessorTests: XCTestCase {
         XCTAssertNil(M7.items(MockURLProtocol.requests[0]).first?["keep"])
     }
 
+    /// I8: лише явне оновлення позначає варіант часом; автодоповнення — ні.
+    func testOnlyRefreshSetsRefreshedAt() async throws {
+        let run = M7.entry(word: "run", variants: ["it": M7.readyVariant("vecchio", sourceWord: "run")])
+        let walk = M7.entry(word: "walk")
+        let stack = try await makeStack(seed: [run, walk])
+        MockURLProtocol.setHandler(M7.batchEchoReply)
+
+        _ = await stack.backfill.refresh(entryID: run.id, languageID: "it")
+        _ = await backfill(stack)
+
+        XCTAssertNotNil(try stack.entryOnDisk(run.id)?.variants?["it"]?.refreshedAt)
+        let filled = try XCTUnwrap(stack.entryOnDisk(walk.id)?.variants?["it"])
+        XCTAssertEqual(filled.status, .ready)
+        XCTAssertNil(filled.refreshedAt)
+    }
+
     func testRefreshFailureKeepsReadyVariant() async throws {
         let run = M7.entry(word: "run", variants: ["it": M7.readyVariant("vecchio", sourceWord: "run")])
         let stack = try await makeStack(seed: [run])

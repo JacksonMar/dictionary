@@ -19,6 +19,9 @@ public struct EntryVariant: Codable, Equatable, Sendable {
     public var lastError: String?
     /// `TextNormalizer.key(entry.word)` на момент генерації (D23): не збігається → варіант застарів.
     public var sourceKey: String
+    /// I8: час явного «Оновити варіант». `Entry.updatedAt` ця дія не змінює (D24), тож без цього поля
+    /// синхронізація не знала б, який із двох ready-варіантів новіший. Решта варіантів — `nil`.
+    public var refreshedAt: Date?
 
     public init(
         word: String? = nil,
@@ -29,7 +32,8 @@ public struct EntryVariant: Codable, Equatable, Sendable {
         example: Example? = nil,
         status: EntryStatus,
         lastError: String? = nil,
-        sourceKey: String
+        sourceKey: String,
+        refreshedAt: Date? = nil
     ) {
         self.word = word
         self.lemma = lemma
@@ -40,6 +44,7 @@ public struct EntryVariant: Codable, Equatable, Sendable {
         self.status = status
         self.lastError = lastError
         self.sourceKey = sourceKey
+        self.refreshedAt = refreshedAt
     }
 
     /// Готовий варіант з провалідованого результату Claude.
@@ -64,6 +69,7 @@ public struct EntryVariant: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case word, lemma, partOfSpeech, transcription, translations, example, status, lastError, sourceKey
+        case refreshedAt
     }
 
     /// `translations` може бути відсутнім (→ `[]`); `status` і `sourceKey` обов'язкові — інакше помилка
@@ -79,6 +85,7 @@ public struct EntryVariant: Codable, Equatable, Sendable {
         status = try container.decode(EntryStatus.self, forKey: .status)
         lastError = try container.decodeIfPresent(String.self, forKey: .lastError)
         sourceKey = try container.decode(String.self, forKey: .sourceKey)
+        refreshedAt = (try? container.decodeIfPresent(Date.self, forKey: .refreshedAt)) ?? nil
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -92,6 +99,7 @@ public struct EntryVariant: Codable, Equatable, Sendable {
         try container.encode(status, forKey: .status)
         try container.encodeIfPresent(lastError, forKey: .lastError)
         try container.encode(sourceKey, forKey: .sourceKey)
+        try container.encodeIfPresent(refreshedAt, forKey: .refreshedAt)
     }
 }
 

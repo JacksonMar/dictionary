@@ -138,7 +138,7 @@ public actor VariantBackfillProcessor {
         nextAttemptAt[AttemptKey(entryID: entryID, languageID: languageID)] = nil
         let candidate = Self.candidate(for: entry, languageID: languageID)
         var report = VariantBackfillReport(eligible: 1)
-        await processBatches([[candidate]], language: language, pair: pair, report: &report)
+        await processBatches([[candidate]], language: language, pair: pair, isRefresh: true, report: &report)
         return report
     }
 
@@ -262,6 +262,7 @@ public actor VariantBackfillProcessor {
         _ initial: [[Candidate]],
         language: RenderingLanguage,
         pair: LanguagePair,
+        isRefresh: Bool = false,
         report: inout VariantBackfillReport
     ) async {
         var queue = initial
@@ -322,6 +323,9 @@ public actor VariantBackfillProcessor {
                     var variant = EntryVariant(result: result, sourceKey: candidate.sourceKey)
                     if let keepWord = candidate.keepWord {
                         variant.word = keepWord
+                    }
+                    if isRefresh {
+                        variant.refreshedAt = dateProvider.now()
                     }
                     let key = AttemptKey(entryID: candidate.entryID, languageID: language.id)
                     attempts[key] = nil

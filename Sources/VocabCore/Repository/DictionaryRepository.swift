@@ -19,6 +19,8 @@ public actor DictionaryRepository {
     private let store: DictionaryStoring
     private let dateProvider: DateProvider
     private var entries: [Entry] = []
+    /// I8: позначки видалення; зберігаються в тому ж файлі тим самим атомарним записом.
+    private var deletions: [EntryDeletion] = []
     private var isLoaded = false
     private var continuations: [UUID: AsyncStream<[Entry]>.Continuation] = [:]
 
@@ -31,6 +33,7 @@ public actor DictionaryRepository {
     public func load() throws -> LoadResult {
         let result = try store.load()
         entries = result.file.entries
+        deletions = result.file.deletions
         isLoaded = true
         broadcast()
         return result
@@ -68,7 +71,7 @@ public actor DictionaryRepository {
             throw RepositoryError.duplicate(existing)
         }
         let now = dateProvider.now()
-        let entry = Entry(
+        let draftEntry = Entry(
             id: UUID(),
             languagePair: draft.languagePair,
             word: draft.word,
@@ -83,6 +86,7 @@ public actor DictionaryRepository {
             updatedAt: now,
             languageHint: draft.languageHint
         )
+        let entry = DeletionIndex(deletions).revived(draftEntry, now: now)
         try commit(entries + [entry])
         return entry
     }
@@ -132,7 +136,9 @@ public actor DictionaryRepository {
             updated.variants = nil
         }
         updated.createdAt = stored.createdAt
-        updated.updatedAt = dateProvider.now()
+        let now = dateProvider.now()
+        updated.updatedAt = now
+        updated = DeletionIndex(deletions).revived(updated, now: now)
         var newEntries = entries
         newEntries[index] = updated
         try commit(newEntries)
@@ -171,18 +177,21 @@ public actor DictionaryRepository {
         return changedOrder.compactMap { id in newEntries.first { $0.id == id } }
     }
 
+    /// I8: для `ready`-запису тим самим записом на диск додається позначка видалення. `pending`/`failed` не
+    /// синхронізуються, тож позначка не потрібна — і не може видалити таке саме слово на іншому пристрої
+    /// (зокрема службове видалення дубля, D27).
     public func delete(id: UUID) throws {
         try ensureLoaded()
-        guard entries.contains(where: { $0.id == id }) else {
+        guard let entry = entries.first(where: { $0.id == id }) else {
             throw RepositoryError.notFound(id)
         }
-        try commit(entries.filter { $0.id != id })
+        let remaining = entries.filter { $0.id != id }
+        try commit(remaining, deletions: adding(deletionsOf: [entry], remaining: remaining))
     }
 
     /// Повна заміна вмісту (імпорт). Один атомарний запис.
     public func replaceAll(_ newEntries: [Entry]) throws {
-        try ensureLoaded()
-        try commit(newEntries)
+        try replaceAll(newEntries, beforeSave: {})
     }
 
     /// Знімок записів для експорту; до успішного `load()` → `RepositoryError.notLoaded`
@@ -199,7 +208,10 @@ public actor DictionaryRepository {
         try ensureLoaded()
         let merged = ImportMerger.merge(local: entries, imported: imported)
         if merged.report.added > 0 || merged.report.updated > 0 {
-            try commit(merged.entries)
+            // I8: слово, яке користувач імпортує після видалення, має лишитися і після синхронізації.
+            let index = DeletionIndex(deletions)
+            let now = dateProvider.now()
+            try commit(merged.entries.map { index.revived($0, now: now) })
         }
         return merged.report
     }
@@ -207,10 +219,63 @@ public actor DictionaryRepository {
     /// Повна заміна вмісту з підготовчим кроком (імпорт «Замінити»): `beforeSave` (бекап поточного файлу)
     /// виконується в тому ж виклику актора безпосередньо перед записом. Помилка `beforeSave` передається
     /// нагору без змін, і нічого не записується.
-    public func replaceAll(_ newEntries: [Entry], beforeSave: @Sendable () throws -> Void) throws {
+    /// I8: записи, яких немає в новому вмісті (ні за `id`, ні за словом), отримують позначки видалення.
+    /// - Parameter overridingSync: `true`, якщо синхронізацію підключено: змінені записи отримують новий
+    ///   `updatedAt`, інакше новіша версія з іншого пристрою скасувала б заміну.
+    /// - Parameter unreadable: записи файлу, пропущені як невалідні: користувач їх не видаляв, тож позначок для
+    ///   них немає.
+    public func replaceAll(
+        _ newEntries: [Entry],
+        overridingSync: Bool = false,
+        unreadable: [UnreadableEntry] = [],
+        beforeSave: @Sendable () throws -> Void
+    ) throws {
         try ensureLoaded()
         try beforeSave()
-        try commit(newEntries)
+
+        let now = dateProvider.now()
+        let newIDs = Set(newEntries.map(\.id) + unreadable.compactMap(\.id))
+        let newKeys = Set(newEntries.map(WordIdentity.init) + unreadable.compactMap(\.identity))
+        let removed = entries.filter { !newIDs.contains($0.id) && !newKeys.contains(WordIdentity($0)) }
+        let newDeletions = adding(deletionsOf: removed, remaining: newEntries)
+
+        let index = DeletionIndex(newDeletions)
+        let currentByID = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let currentByKey = Dictionary(entries.map { (WordIdentity($0), $0) }, uniquingKeysWith: { first, _ in first })
+        let stamped = newEntries.map { entry -> Entry in
+            var result = entry
+            if overridingSync {
+                let replaced = [currentByID[entry.id], currentByKey[WordIdentity(entry)]].compactMap { $0 }
+                if !replaced.contains(entry) {
+                    let latest = replaced.map { $0.updatedAt.addingTimeInterval(1) }.max() ?? now
+                    result.updatedAt = max(now, latest)
+                }
+            }
+            return index.revived(result, now: now)
+        }
+        try commit(stamped, deletions: newDeletions)
+    }
+
+    // MARK: - Синхронізація (I8)
+
+    /// Поточний стан для синхронізації; до успішного `load()` → `RepositoryError.notLoaded`.
+    public func syncState() throws -> SyncState {
+        try ensureLoaded()
+        return SyncState(entries: entries, deletions: deletions)
+    }
+
+    /// Об'єднує віддалений стан з поточним (`SyncMerger`) в одному виклику актора, тож паралельні зміни не
+    /// губляться. Без змін — без запису на диск.
+    /// - Returns: об'єднаний стан.
+    @discardableResult
+    public func mergeSynced(_ remote: SyncState) throws -> SyncState {
+        try ensureLoaded()
+        let current = SyncState(entries: entries, deletions: deletions)
+        let merged = SyncMerger.merge(current, remote)
+        if merged != current {
+            try commit(merged.entries, deletions: merged.deletions)
+        }
+        return merged
     }
 
     /// Потік знімків: одразу поточний стан, далі — після кожної успішної зміни.
@@ -232,11 +297,27 @@ public actor DictionaryRepository {
         guard isLoaded else { throw RepositoryError.notLoaded }
     }
 
-    private func commit(_ newEntries: [Entry]) throws {
+    /// Позначки для видалених `ready`-записів. Якщо в `remaining` є запис із тим самим словом (файл редагували
+    /// вручну), позначка діє лише за `id`, щоб не видалити й його.
+    private func adding(deletionsOf removed: [Entry], remaining: [Entry]) -> [EntryDeletion] {
+        let now = dateProvider.now()
+        let remainingWords = Set(remaining.map(WordIdentity.init))
+        return SyncMerger.mergeDeletions(
+            deletions,
+            removed.filter { $0.status == .ready }.map {
+                EntryDeletion(of: $0, at: now, includingKey: !remainingWords.contains(WordIdentity($0)))
+            }
+        )
+    }
+
+    /// - Parameter newDeletions: `nil` — позначки без змін.
+    private func commit(_ newEntries: [Entry], deletions newDeletions: [EntryDeletion]? = nil) throws {
+        let newDeletions = newDeletions ?? deletions
         let file = DictionaryFile(
             schemaVersion: DictionaryFile.currentSchemaVersion,
             exportedAt: nil,
-            entries: newEntries
+            entries: newEntries,
+            deletions: newDeletions
         )
         do {
             try store.save(file)
@@ -246,6 +327,7 @@ public actor DictionaryRepository {
             throw RepositoryError.storage(error.localizedDescription)
         }
         entries = newEntries
+        deletions = newDeletions
         broadcast()
     }
 
